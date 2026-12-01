@@ -15,7 +15,7 @@
 import { visible } from './intake-csv.mjs';
 import { lookupRow, nameGrade, unverifiedMiddle, wordsOf } from './intake-match.mjs';
 
-export { bare, lookupRow, nameGrade, pickAthlete, qualifyAccount, resolveFamily, unverifiedMiddle, wordsOf } from './intake-match.mjs';
+export { bare, lookupRow, nameGrade, pickAthlete, qualifyAccount, resolveFamily, unverifiedMiddle, usersForEmail, wordsOf } from './intake-match.mjs';
 
 export { decodeUtf8, parseCsv, checkCells, visible } from './intake-csv.mjs';
 export const noteColumns = (index) => ['notes.enjoyed', 'notes.swing', 'notes.coach'].map((k) => index[k]);
@@ -143,7 +143,7 @@ export function readRows(records, index) {
     const errors = [];
     const ready = READY_WORDS.has(get('ready').trim().toLowerCase());
     const name = get('name').replace(/\s+/g, ' ').trim();
-    const email = get('email').trim().toLowerCase();
+    const email = get('email').trim();
     const r = { rowNumber: i + 2, ready, name, firstName: firstNameOf(name), email, errors, report: null, short: !!cells.padded };
     if (ready) {
       // A control character in any cell refuses the row; one in its name or email also keeps it from being looked up.
@@ -300,6 +300,12 @@ export function buildPlan({ rows, lookups, stored, allowTestFamily = false, conf
 /** Pure: the line that stops a real run when a --confirm matched no held row of this file, or null. */
 export const unusedConfirmMessage = (plan) => (plan.unusedConfirms?.length
   ? `Not used: these confirmations matched nothing: ${plan.unusedConfirms.join(', ')}. A confirmation applies only to a held row listed in this plan; remove it, or run the plan again and use the words it prints.` : null);
+
+/** Pure: why a real run must stop before writing anything (a --confirm that matched no held row), or null. A plan-only run never stops. */
+export const stopBeforeWrite = (plan, { yes }) => {
+  const unused = yes ? unusedConfirmMessage(plan) : null;
+  return unused ? `Nothing was written. ${unused}` : null;
+};
 
 /** Pure: the plan as text. Holds counts and names, never a rating, a note or a number. */
 export function formatPlan(plan, { ignored = [], unknown = [], blank = 0 } = {}) {

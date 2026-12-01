@@ -98,11 +98,11 @@ test('a row with fewer cells than the header is read as if its missing trailing 
 
 test('a short row is never ready and is counted among the rows not ready', async () => {
   const cut = goodRow('Sage Parker', 'a@example.com').slice(0, -1).join(','); // Ready is the last column
-  const recs = parseCsv(`${HEADER.join(',')}\n${cut}\n${goodRow('Zed Q', 'b@example.com').map(quote).join(',')}\n`);
+  const recs = parseCsv(`${HEADER.join(',')}\n${cut}\n${goodRow('Zed Quill', 'b@example.com').map(quote).join(',')}\n`);
   const { rows } = readRows(recs, matchHeaders(recs[0]).index);
   assert.equal(rows[0].ready, false);
   assert.equal(rows[1].ready, true);
-  const fam = { 'b@example.com': { household: { id: 'h' }, athletes: [{ id: 'z', name: 'Zed Q' }] } };
+  const fam = { 'b@example.com': { household: { id: 'h' }, athletes: [{ id: 'z', name: 'Zed Quill' }] } };
   const plan = buildPlan({ rows, lookups: await lookupReadyRows(rows, async (e) => fam[e]), stored: new Map() });
   assert.equal(plan.notReady, 1);
   assert.equal(plan.accepted.length, 1);

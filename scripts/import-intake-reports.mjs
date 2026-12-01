@@ -36,7 +36,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveTarget, queryCollection, eqFilter, getDoc, docName, fsFields, fsDecode, commit, PROJECT_ID } from './lib/firestore-rest.mjs';
 import {
-  REPORT_ID, resolveFamily, unusedConfirmMessage, parseCsv, decodeUtf8, checkCells, checkPadded, matchHeaders, readRows, lookupReadyRows, buildPlan, formatPlan, buildReportWrites, parseImportArgs, sizeProblem, visible,
+  REPORT_ID, resolveFamily, usersForEmail, stopBeforeWrite, parseCsv, decodeUtf8, checkCells, checkPadded, matchHeaders, readRows, lookupReadyRows, buildPlan, formatPlan, buildReportWrites, parseImportArgs, sizeProblem, visible,
 } from './lib/intake-report.mjs';
 
 const USAGE = 'Usage: node scripts/import-intake-reports.mjs --file <csv> [--confirm <athleteId>]... [--prod] [--allow-test-family] [--yes]\nWithout --yes it only prints its plan and writes nothing.';
@@ -86,7 +86,8 @@ export async function main(argv = process.argv.slice(2)) {
   const families = new Map();
   const familyOf = async (email) => {
     if (!families.has(email)) {
-      const users = await queryCollection(target, { from: [{ collectionId: 'users' }], where: eqFilter('email', email) });
+      // The stored email is matched exactly: as typed on the sheet, and lower-cased (some accounts were stored with capitals).
+      const users = await usersForEmail(email, (value) => queryCollection(target, { from: [{ collectionId: 'users' }], where: eqFilter('email', value) }));
       families.set(email, await resolveFamily(email, users, io));
     }
     return families.get(email);
@@ -109,8 +110,8 @@ export async function main(argv = process.argv.slice(2)) {
     return 0;
   }
   // A confirmation that matched no held row is a stale command: nothing is written until it is fixed.
-  const unused = unusedConfirmMessage(plan);
-  if (unused) { console.error(`\nNothing was written. ${visible(unused)}`); return 1; }
+  const stop = stopBeforeWrite(plan, { yes: args.yes });
+  if (stop) { console.error(`\n${visible(stop)}`); return 1; }
 
   const confirmedRows = new Map(plan.accepted.filter((a) => a.confirmed).map((a) => [a.athlete.id, a.row.rowNumber]));
   let written = 0;

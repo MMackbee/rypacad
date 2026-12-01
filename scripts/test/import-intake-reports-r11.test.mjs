@@ -57,9 +57,9 @@ test('item 1: an account that speaks for the household is a parent with a househ
 
 test('item 1: a child\'s own login, a staff account and an account with no usable role are not used for the lookup', async () => {
   for (const email of ['kid.lee@example.com', 'coach@example.com', 'norole@example.com', 'nohh@example.com', 'claimed@example.com', 'ghost@example.com', 'nobody@example.com']) {
-    assert.deepEqual(await familyFor(email), { error: `no parent account for ${email}` }, email);
+    assert.deepEqual(await familyFor(email), { error: `no parent account has the sign-in email ${email} (the match is exact: check it against the family's page in Admin)` }, email);
   }
-  assert.deepEqual(await resolveFamily('x@example.com', [], io()), { error: 'no parent account for x@example.com' });
+  assert.deepEqual(await resolveFamily('x@example.com', [], io()), { error: "no parent account has the sign-in email x@example.com (the match is exact: check it against the family's page in Admin)" });
 });
 
 test('item 1: a parent account beside a child login on the same email is used for the whole household; two families is still refused', async () => {

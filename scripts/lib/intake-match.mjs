@@ -14,9 +14,11 @@ export const bare = (w) => String(w).replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu
 
 /**
  * Pure: does the sheet's Name cell agree with the athlete found for the row's email?
- * verified: two or more words, and the cell's last word is the athlete's last word (no case, punctuation ignored).
- * held: the first name is the only thing that was matched: a one-word cell, a first name and an initial (the initial
- *   agreeing or not), or a record with no surname. A held row is written only on a deliberate --confirm.
+ * verified: two or more words, and the cell's last word is the athlete's last word (no case, punctuation ignored), and
+ *   that word has two or more letters.
+ * held: the first name is the only thing that was matched: a one-word cell, a record with no surname, or a one-letter
+ *   last word on either side (an initial is never a verified surname, even when both sides hold the same one).
+ *   A held row is written only on a deliberate --confirm.
  * refused: a surname that is not the athlete's.
  * @return {{grade: 'verified'|'held'|'refused', why?: string}}
  */
@@ -27,11 +29,12 @@ export function nameGrade(cell, athleteName) {
   if (a.length < 2) return { grade: 'held', why: `the athlete's record has no surname, so the sheet's surname "${c[c.length - 1]}" could not be checked` };
   const sheet = bare(c[c.length - 1]);
   const last = bare(a[a.length - 1]);
-  if (sheet && last && sheet === last) return { grade: 'verified' };
   if (sheet && [...sheet].length === 1) {
     const agrees = sheet === [...last][0];
     return { grade: 'held', why: `the Name cell gives only the initial "${sheet.toUpperCase()}" for the surname${agrees ? '' : ', which differs from the first letter of the athlete\'s surname'}` };
   }
+  if (last && [...last].length === 1) return { grade: 'held', why: `the athlete's record gives only the initial "${last.toUpperCase()}" for the surname, so the sheet's surname "${c[c.length - 1]}" could not be checked` };
+  if (sheet && last && sheet === last) return { grade: 'verified' };
   return { grade: 'refused' };
 }
 
@@ -80,6 +83,19 @@ export async function qualifyAccount(user, io) {
 }
 
 /**
+ * The `users` documents that carry a sheet's email: those whose stored email equals the email as typed (trimmed) and those
+ * whose stored email equals its lower-cased form, each account once. `queryByEmail(value)` asks for an exact match.
+ */
+export async function usersForEmail(email, queryByEmail) {
+  const typed = String(email).trim();
+  const found = new Map();
+  for (const form of new Set([typed, typed.toLowerCase()])) {
+    for (const u of await queryByEmail(form)) found.set(u.id, u);
+  }
+  return [...found.values()];
+}
+
+/**
  * The family a sheet's email leads to, from the `users` documents that carry it. No qualifying account: refused. Accounts
  * in two households: refused. A parent's family is the whole household; when the only qualifying account is a self-managed
  * adult, the family is that adult's own athlete alone.
@@ -88,7 +104,7 @@ export async function qualifyAccount(user, io) {
 export async function resolveFamily(email, users, io) {
   const quals = [];
   for (const u of users) { const q = await qualifyAccount(u, io); if (q) quals.push(q); }
-  if (!quals.length) return { error: `no parent account for ${email}` };
+  if (!quals.length) return { error: `no parent account has the sign-in email ${email} (the match is exact: check it against the family's page in Admin)` };
   const ids = [...new Set(quals.map((q) => q.householdId))];
   if (ids.length > 1) return { error: `${email} belongs to more than one family` };
   const household = await io.getHousehold(ids[0]);
