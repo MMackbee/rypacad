@@ -82,3 +82,18 @@ test('Cancel closes the confirm and releases nothing; a later run can start', as
   expect(mockRelease).toHaveBeenCalledTimes(2);
   await r.unmount();
 });
+
+test('Yes tapped twice before the first run has settled starts one run only: each household is written once', async () => {
+  const r = await mount();
+  await r.click('Release all ready (3)');
+  const yes = [...r.container.querySelectorAll('button')].find((b) => b.textContent === 'Yes');
+  // Both taps land before React has re-rendered: the same button, twice, inside one batch.
+  await act(async () => { yes.click(); yes.click(); });
+  expect(mockRelease).toHaveBeenCalledTimes(1); // one run: the first household only, once
+  await r.settle(0);
+  await r.settle(1);
+  expect(mockRelease.mock.calls.map((c) => c[0])).toEqual([['a1', 'a2'], ['a3']]); // each household's write happened once
+  expect(r.onReleased).toHaveBeenCalledTimes(2);
+  expect(r.labels()).toEqual(['Release all ready (3)']);
+  await r.unmount();
+});
