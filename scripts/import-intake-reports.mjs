@@ -28,7 +28,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveTarget, queryCollection, eqFilter, getDoc, docName, fsFields, fsDecode, commit, PROJECT_ID } from './lib/firestore-rest.mjs';
 import {
-  REPORT_ID, parseCsv, matchHeaders, readRows, lookupReadyRows, buildPlan, formatPlan, buildReportWrites, parseImportArgs, sizeProblem, visible,
+  REPORT_ID, parseCsv, decodeUtf8, matchHeaders, readRows, lookupReadyRows, buildPlan, formatPlan, buildReportWrites, parseImportArgs, sizeProblem, visible,
 } from './lib/intake-report.mjs';
 
 const USAGE = 'Usage: node scripts/import-intake-reports.mjs --file <csv> [--prod] [--allow-test-family] [--yes]\nWithout --yes it only prints its plan and writes nothing.';
@@ -50,7 +50,9 @@ export async function main(argv = process.argv.slice(2)) {
     // A file over the size limit is refused from its size alone, before any of it is read.
     const tooBig = sizeProblem({ bytes: fs.statSync(args.file).size });
     if (tooBig) { console.error(`Nothing was read. ${tooBig}`); return 1; }
-    text = fs.readFileSync(args.file, 'utf8');
+    const decoded = decodeUtf8(fs.readFileSync(args.file));
+    if (decoded.error) { console.error(`Nothing was read. ${decoded.error}`); return 1; }
+    text = decoded.text;
   } catch (e) { console.error(`Cannot read ${args.file}: ${e.message}`); return 1; }
   let records;
   try { records = parseCsv(text); } catch (e) { console.error(`Nothing was read. The file is refused whole: ${e.message}`); return 1; }

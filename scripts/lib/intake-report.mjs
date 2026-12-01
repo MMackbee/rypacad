@@ -12,6 +12,8 @@
  * is enforced here and a report is never written as released.
  */
 
+export { decodeUtf8, parseCsv } from './intake-csv.mjs';
+
 export const REPORT_ID = '2026-27-intake';
 export const AREAS = ['a1', 'a2', 'a3', 'a4'];
 
@@ -52,9 +54,10 @@ export const IGNORED_HEADINGS = ['Top Right (kg)', 'Top Left (kg)', 'Avg Top Gri
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const READY_WORDS = new Set(['yes', 'y', 'true', 'x']);
-// Control characters (C0, DEL, C1) and the right-to-left overrides and isolates. A note may hold line breaks and tabs; no other cell may.
-const CTRL_ANY = /[\u0000-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/u;
-const CTRL_NOTE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/u;
+// Control characters (C0, DEL, C1), the line and paragraph separators, the direction marks, overrides and isolates. A note may hold line breaks and tabs; no other cell may.
+const CTRL_ANY = /[\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069]/u;
+const CTRL_NOTE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u061C\u200E\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069]/u;
+const HAS_EMAIL = /[^\s@]+@[^\s@]+\.[^\s@]+/u;
 /** Checked before the rows are read one by one. */
 export const FILE_LIMITS = { maxRows: 2000, maxBytes: 5 * 1024 * 1024 };
 /** Pure: why a file is too big ({bytes} from its size, {records} from the parse), or null. */
@@ -64,42 +67,10 @@ export const sizeProblem = ({ bytes, records }) => {
   return rows > FILE_LIMITS.maxRows ? `The file has ${rows} data rows; the limit is 2,000 data rows.` : null;
 };
 /** Pure: text from a sheet or a record with its control characters shown as \uXXXX, for anything printed. */
-export const visible = (s) => String(s).replace(/[\u0000-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/gu, (c) => `\\u${c.codePointAt(0).toString(16).padStart(4, '0')}`);
+export const visible = (s) => String(s).replace(/[\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069]/gu, (c) => `\\u${c.codePointAt(0).toString(16).padStart(4, '0')}`);
 
 export const normHeading = (s) => String(s ?? '').replace(/[\s ]+/g, ' ').trim().toLowerCase();
 const len = (s) => [...s].length;
-
-/**
- * Parses CSV text (BOM, CRLF or LF, quoted cells with commas, quotes and line breaks) into records of cells, strictly:
- * it throws an Error naming the row for a quote never closed, a quote inside a cell that did not start with one, text
- * after a closing quote, or a row whose cell count is not the header's (empty rows are skipped by that count).
- */
-export function parseCsv(input) {
-  const text = String(input).replace(/^\uFEFF/, '');
-  const rows = [];
-  let row = [];
-  let cell = '';
-  let quoted = false;
-  let closed = false; // a quoted cell has just closed: only a comma, a line break or the end may follow
-  const bad = (why) => { throw new Error(`Row ${rows.length + 1}: ${why}`); };
-  const endCell = () => { row.push(cell); cell = ''; closed = false; };
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (quoted) {
-      if (c !== '"') cell += c;
-      else if (text[i + 1] === '"') { cell += '"'; i++; } else { quoted = false; closed = true; }
-    } else if (c === ',') endCell();
-    else if (c === '\n' || c === '\r') {
-      if (c === '\r' && text[i + 1] === '\n') i++;
-      endCell(); rows.push(row); row = [];
-    } else if (closed) bad('text follows a closing quote');
-    else if (c === '"') { if (cell !== '') bad('a quote inside a cell that did not start with one'); quoted = true; } else cell += c;
-  }
-  if (quoted) bad('a quoted cell is never closed');
-  if (cell !== '' || row.length || closed) { endCell(); rows.push(row); }
-  rows.forEach((r, i) => { if (i && r.length !== rows[0].length && !r.every((c) => c.trim() === '')) throw new Error(`Row ${i + 1}: has ${r.length} cells; the header row has ${rows[0].length}`); });
-  return rows;
-}
 
 /** Matches the header row to COLUMNS. @return {{error?: string, index?: object, ignored: string[], unknown: string[]}} */
 export function matchHeaders(header) {
@@ -167,10 +138,13 @@ export function readRows(records, index) {
     const r = { rowNumber: i + 2, ready, name, firstName: firstNameOf(name), email, errors, report: null };
     if (ready) {
       // A control character in any cell refuses the row; one in its name or email also keeps it from being looked up.
+      const mailable = new Set([...AREAS.map((a) => index[`focus.${a}`]), ...['notes.enjoyed', 'notes.swing', 'notes.coach', 'writtenBy'].map((k) => index[k])]);
       cells.forEach((v, n) => {
-        if (!(multi.has(n) ? CTRL_NOTE : CTRL_ANY).test(String(v))) return;
-        errors.push(`${headingOf.get(n) ?? (String(records[0][n]).trim() || `Column ${n + 1}`)} holds a control character`);
-        if (n === index.name || n === index.email) r.unsafe = true;
+        const label = headingOf.get(n) ?? (String(records[0][n]).trim() || `Column ${n + 1}`);
+        const own = n === index.name || n === index.email;
+        if ((multi.has(n) ? CTRL_NOTE : CTRL_ANY).test(String(v))) { errors.push(`${label} holds a control character`); if (own) r.unsafe = true; }
+        if (String(v).includes('\uFFFD')) { errors.push(`${label} holds a character that did not read correctly`); if (own) r.unsafe = true; }
+        if (mailable.has(n) && HAS_EMAIL.test(String(v))) errors.push(`${label} holds an email address`);
       });
       if (!r.firstName) errors.push('the Name cell is empty');
       if (!EMAIL_RE.test(email)) errors.push('the parent email is not an email');
@@ -273,14 +247,15 @@ export function unverifiedMiddle(cell, athleteName) {
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const textsOf = (r) => [...AREAS.map((a) => r.focus[a]), r.notes.enjoyed, r.notes.swing, r.notes.coach, r.writtenBy].filter(Boolean);
 const WORD = /[\p{L}\p{N}]+/gu;
-const fold = (s) => s.toUpperCase().toLowerCase();
+const folds = (s) => [...new Set([s.toLowerCase(), s.toUpperCase().toLowerCase()])]; // the regular expression's own folding, and the long way round (ß, ẞ)
 /** Pure: the first names of a file, each once (whatever its case), indexed by their first word, so a row checks only the names whose first word it holds. */
 export function nameIndex(firstNames) {
   const seen = new Set();
   const byWord = new Map(); const noWord = [];
   firstNames.filter((n) => n && !seen.has(n.toLowerCase()) && seen.add(n.toLowerCase())).forEach((name, order) => {
     const w = name.match(WORD)?.[0];
-    if (w) byWord.set(fold(w), [...(byWord.get(fold(w)) ?? []), { name, order }]); else noWord.push({ name, order });
+    const entry = { name, order };
+    if (w) folds(w).forEach((k) => byWord.set(k, [...(byWord.get(k) ?? []), entry])); else noWord.push(entry);
   });
   return { byWord, noWord };
 }
@@ -289,7 +264,7 @@ export function mentionedNames(row, others) {
   const { byWord, noWord } = Array.isArray(others) ? nameIndex(others) : others;
   const blob = textsOf(row.report).join('\n');
   const cands = new Set(noWord);
-  for (const w of blob.match(WORD) ?? []) for (const e of byWord.get(fold(w)) ?? []) cands.add(e);
+  for (const w of blob.match(WORD) ?? []) for (const k of folds(w)) for (const e of byWord.get(k) ?? []) cands.add(e);
   return [...cands].sort((a, b) => a.order - b.order).map((e) => e.name).filter((n) => n.toLowerCase() !== row.firstName.toLowerCase()
     && new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(n)}(?![\\p{L}\\p{N}])`, 'iu').test(blob));
 }
@@ -350,6 +325,7 @@ export function formatPlan(plan, { ignored = [], unknown = [], blank = 0 } = {})
   const out = [];
   if (ignored.length) out.push(`Ignored (test columns, not imported): ${ignored.join(', ')}`);
   if (unknown.length) out.push(`Ignored (not in the import): ${unknown.join(', ')}`);
+  out.unshift(`Data rows read: ${plan.rowsRead}. Check this against the number of rows in your sheet.`);
   out.push(`Rows read ${plan.rowsRead}${blank ? ` (${blank} empty rows skipped)` : ''}; not ready ${plan.notReady}.`);
   const line = ({ row, athlete, kind }) => {
     const c = filledCount(row.report);

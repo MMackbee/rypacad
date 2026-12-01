@@ -3,7 +3,7 @@
  * row; control characters refuse a row and are never printed raw; a size limit; the plan is linear in the row count.
  * Made-up people only. Child processes run the script itself, which stops before any target is resolved.
  */
-import { test } from 'node:test';
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -27,6 +27,7 @@ const goodRow = (name, email, extra = {}) => rowOf({
 const csv = (rows) => [HEADER, ...rows].map((r) => r.map(quote).join(',')).join('\n');
 const rawCsv = (lines) => `${HEADER.join(',')}\n${lines.join('\n')}\n`;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'intake-strict-'));
+after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 const write = (name, text) => { const f = path.join(tmp, name); fs.writeFileSync(f, text); return f; };
 const runScript = (file) => spawnSync(process.execPath, [SCRIPT, '--file', file], { encoding: 'utf8', env: { PATH: process.env.PATH } });
 
@@ -57,8 +58,8 @@ test('text after a closing quote, before the next comma or the end of the row, i
   assert.deepEqual(parseCsv('a,b\n1,"he said ""hi"""\n'), [['a', 'b'], ['1', 'he said "hi"']]);
 });
 
-test('a row with a different number of cells from the header row is refused, naming the row; empty rows are still skipped', () => {
-  assert.throws(() => parseCsv('a,b,c\n1,2,3\n4,5\n'), /Row 3: has 2 cells; the header row has 3/);
+test('a row with more cells than the header row is refused, naming the row; a shorter row is padded; empty rows are still skipped', () => {
+  assert.deepEqual(parseCsv('a,b,c\n1,2,3\n4,5\n'), [['a', 'b', 'c'], ['1', '2', '3'], ['4', '5', '']]);
   assert.throws(() => parseCsv('a,b\n1,2,3\n'), /Row 2: has 3 cells; the header row has 2/);
   assert.deepEqual(parseCsv('a,b\n1,2\n\n,\n\n'), [['a', 'b'], ['1', '2'], [''], ['', ''], ['']]);
 });
