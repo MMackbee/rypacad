@@ -3841,13 +3841,22 @@ cannot be released; with no usable text at all they see marked stand-in text.
   account found by both counts once). With no qualifying account the row is refused
   ("no parent account has the sign-in email <email> (the match is exact: check it
   against the family's page in Admin)"), and an adult resolves only to their own
-  athlete. The plan prints the whole `Name` cell beside the athlete found. The
-  `Name` cell is graded by one function (`nameGrade`, `scripts/lib/intake-match.mjs`):
-  verified (two or more words and the last word is the athlete's last name, a word of
-  two or more letters; written as before), held (the first name matches exactly one
-  athlete but the surname cannot be verified: a one-word cell, a one-letter last word
-  on either side whether or not the two agree, or a record with no surname) or refused (a surname that is
-  not the athlete's). A held row is not written, with or without `--yes`; the plan
+  athlete. The plan prints, for every row it would write, leave unchanged, hold or
+  refuse for its name, the `Name` cell as typed and the athlete's whole name as the
+  portal has it, with the family's name. The `Name` cell is graded by one function
+  (`nameGrade`, `scripts/lib/intake-match.mjs`). Both names are first made comparable:
+  Unicode-normalised (NFKC), split on spaces, each word stripped of surrounding
+  punctuation, empty words dropped, compared without regard to case. Verified: the two
+  are then the same list of words, two or more of them, and the last has two or more
+  letters; nothing else is verified, and it is written as before. Refused: both names
+  have a real surname and the surnames differ (a real surname is the last word once
+  a generational suffix such as Jr, Sr, II, III, IV, 2nd, 3rd or 4th is set aside,
+  when it has two or more letters and is not the first word). Held: every other case
+  in which the first name found exactly one athlete: a one-word cell, an initial on
+  either side, a suffix where a surname should be, the same surname with other words
+  different (a middle name or a suffix on one side only), a record with no surname;
+  the reason shown says what differs. A held row is not written, with or without
+  `--yes`; the plan
   lists it under "Held for your confirmation" with the athlete's full name, the
   family's name, why it is held and the athlete's id, and prints the words to add
   (`--confirm <athleteId>`, any number of times), to be checked against the sheet
@@ -3855,10 +3864,8 @@ cannot be released; with no usable text at all they see marked stand-in text.
   marked "confirmed by you" in the plan and the run's output. A confirmation never
   lifts a refusal and never changes which athlete a row resolves to; one that matches
   no held row of the file is listed as not used and stops a `--yes` run before anything
-  is written. The totals count held rows apart from refusals. Two warnings remain, so
-  nothing passes silently: a cell of three or more words whose middle words are not
-  all in the athlete's name (the words are named), and another athlete's first name in
-  the row's text. Every ready row with an email and a first name is looked up, so two rows for one
+  is written. The totals count held rows apart from refusals. One warning remains, so
+  nothing passes silently: another athlete's first name in the row's text. Every ready row with an email and a first name is looked up, so two rows for one
   athlete are both refused even when one has another problem too. A power score
   of 0 is refused (above 0, up to 9999). Refusals are listed with their row
   number; an identical row is "unchanged"; a differing row against a released
