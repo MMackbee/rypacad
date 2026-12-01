@@ -3806,9 +3806,15 @@ The academy's fixed wording: `title` (80), `intro` (optional, 1500), `areas`
 (exactly four of `title` 60, `body` 2000, optional `linkLabel` 80 and
 `linkUrl`, which must start with `https://`), `scale` (800), `numbers`
 (optional, 800), `closing` (optional, 2000), `approved` (bool), `updatedAt`.
-Plain text; a blank line starts a paragraph. Any account with a role document
-reads it; nobody writes it from a browser. The page shows nothing from it to a
-family until `approved` is true; staff see marked stand-in text meanwhile.
+Plain text; a blank line starts a paragraph. Staff (coach, mental, ops, owner,
+any specialist) read it always; any other signed-in account with a `users`
+document reads it only once `approved` is true, so a family cannot read the
+wording before the owner has approved it. Nobody writes it from a browser. On a
+report page a family sees nothing from it until `approved` is true (a refused
+read of the text reads as "being prepared"). Staff see the loaded text before
+it is approved, under the line "The academy's text is loaded but not approved.
+Families cannot see this report until it is approved." and the report still
+cannot be released; with no usable text at all they see marked stand-in text.
 
 ### The scripts (owner runs them; both only print a plan without `--yes`)
 
@@ -3831,6 +3837,13 @@ family until `approved` is true; staff see marked stand-in text meanwhile.
   of 0 is refused (above 0, up to 9999). Refusals are listed with their row
   number; an identical row is "unchanged"; a differing row against a released
   report is refused (pull it back first); `--yes` writes hidden reports only.
+  The file is read strictly and refused whole, naming the row, when a quoted
+  cell is never closed, a quote sits inside a cell that did not start with one,
+  text follows a closing quote, or a row has a different number of cells from
+  the header row; a file of more than 2,000 data rows or 5 MB is refused before
+  its rows are read. A control character in any cell of a ready row refuses
+  that row, and the plan prints names, headings and emails with control
+  characters shown as text.
   Sample: `scripts/fixtures/intake-reports-sample.csv` (made-up athletes).
 
 ### The email
@@ -3842,16 +3855,18 @@ family until `approved` is true; staff see marked stand-in text meanwhile.
 self-managed adult, never a child's login. The ledger key is
 `report-ready_<subjectKey>`; `REPORT_EMAIL_GROUPING` (`athlete` or
 `household`) picks `<athleteId>_<reportId>` or `<householdId>_<reportId>`, so a
-pull-back and a second release send nothing.
+pull-back and a second release send nothing. The handler reads the report
+again before it sends and does nothing when it is no longer `released`.
 
 ### Release order (the owner's)
 
 Functions (the new trigger), then rules, then the push. Then, in this order:
-the text's plan run and real run; the import's plan run and real run; open a
-report as the owner and read it with the text in place; `--approve`; tick
-marks as needed; release (one at a time from the report page, or "Release all
-ready" on the roster). A report to look at only exists after the import, and
-the approval comes after that look.
+the text's plan run and real run; the import's plan run and real run; the
+owner opens a report and reads it with his text in place, marked not approved
+(families cannot read the text yet); `--approve`; tick marks as needed;
+release (one at a time from the report page, or "Release all ready" on the
+roster). A report to look at only exists after the import, and the approval
+comes after that look.
 
 ### Change one, change both
 
@@ -3861,6 +3876,8 @@ the approval comes after that look.
 - The limits block in `scripts/lib/intake-report.mjs` (scale, caps, number
   ranges, text limits), the sheet's headings in the same file, and the page
   that lays them out.
+- The staff test in the `reportTexts` read and the one in the `seasonReports`
+  read (same roles), and the page's `isStaffRole` in `hooks/seasonReport.js`.
 - `REPORT_EMAIL_GROUPING` and the `reportReady` copy, both in `functions/portal/report-ready.js`.
 - `REPORT_ID` in `scripts/lib/intake-report.mjs`, `data/seasonReport.js` and
   the rules' release check on `reportTexts/{reportId}`.
