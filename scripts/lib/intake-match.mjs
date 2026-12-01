@@ -38,11 +38,12 @@ export const confirmWords = (athleteId, nameCell, email) => `${athleteId}:${conf
 
 /**
  * Pure: the family's surname words, from the household record: every word of guardian.name after its first word and every word of the
- * household's name other than "family" (functions/portal/family.js householdNameFor writes "<last word of the guardian> family"), each made
+ * household's name other than "family" and the guardian's first word (functions/portal/family.js householdNameFor writes "<last word of the guardian> family"), each made
  * comparable as the names are, keeping words of two or more letters that hold no digit. An adult who signed up for themselves is their own household's guardian.
  */
 export function familySurnameWords(household) {
-  const words = [...comparableWords(household?.guardian?.name).slice(1), ...comparableWords(household?.name).filter((w) => w !== 'family')];
+  const [given, ...after] = comparableWords(household?.guardian?.name);
+  const words = [...after, ...comparableWords(household?.name).filter((w) => w !== 'family' && w !== given)];
   return [...new Set(words)].filter((w) => lettersIn(w) >= 2 && !/\p{N}/u.test(w));
 }
 

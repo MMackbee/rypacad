@@ -3865,7 +3865,7 @@ cannot be released; with no usable text at all they see marked stand-in text.
   are then the same list of words, two or more of them, the name has a real
   surname (defined next), and it ends with the family's surname as the household
   record on the portal has it: a word of the guardian's name after its first word or
-  of the household's name (other than "family"), two letters or more with no digit,
+  of the household's name (other than "family" and the guardian's own first word), two letters or more with no digit,
   stands after the first word with only words that are not the family's after it (a
   suffix in any spelling may follow). A word is a surname because the family's record
   carries it, not because it is missing from a list of suffixes. A name that is only

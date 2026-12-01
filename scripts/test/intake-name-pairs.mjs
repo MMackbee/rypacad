@@ -73,13 +73,13 @@ function householdOf(r) {
   const cut = Math.floor(r() * (fam.length + 1));
   const guardianWords = fam.slice(0, cut);
   const nameWords = fam.slice(cut);
-  const given = r() < 0.2 ? pick(r, FAMILY_POOL) : 'dana'; // a first name is never a surname word, even when it looks like one
+  const given = r() < 0.2 ? pick(r, FAMILY_POOL) : 'dana'; // the guardian's first word is never a surname word, in the guardian name or in the household name
   nameWords.splice(Math.floor(r() * (nameWords.length + 1)), 0, 'family');
   const k = r();
   const household = {};
   if (k < 0.9) household.guardian = { name: render(r, [given, ...guardianWords]) };
   if (k < 0.1 || k > 0.2) household.name = render(r, nameWords);
-  const kept = [...(household.guardian ? guardianWords : []), ...(household.name ? nameWords.filter((w) => w !== 'family') : [])];
+  const kept = [...(household.guardian ? guardianWords : []), ...(household.name ? nameWords.filter((w) => w !== 'family' && !(household.guardian && w === given)) : [])];
   return { household, family: new Set(kept.filter(FAMILY_VALID)) };
 }
 

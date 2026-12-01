@@ -26,6 +26,20 @@ test('item 1: the family surname words are the guardian name after its first wor
   assert.deepEqual(wordsOf({ guardian: { name: 'Dana P 7 x1' }, name: '王 family' }), [], 'one letter and a digit are dropped');
 });
 
+test("item 7: the guardian's first word is not a surname word, even when the household name carries it", () => {
+  assert.deepEqual(wordsOf({ guardian: { name: 'Dana' }, name: 'Dana family' }), [], 'a one-word guardian gives no family words');
+  assert.deepEqual(wordsOf({ guardian: { name: 'Dana Pike' }, name: 'Pike family' }), ['pike']);
+  assert.deepEqual(wordsOf({ name: 'Pike family' }), ['pike'], 'no guardian: there is no first word to leave out');
+  assert.deepEqual(wordsOf({ guardian: { name: '' }, name: 'Pike family' }), ['pike']);
+  assert.deepEqual(wordsOf({ guardian: { name: 'Dana Dana' }, name: 'Dana family' }), ['dana'], "the guardian's own second word still counts");
+  assert.deepEqual(wordsOf({ guardian: { name: ' DANA ' }, name: 'dana Pike family' }), ['pike'], 'compared as the names are, so case does not matter');
+  const one = wordsOf({ guardian: { name: 'Dana' }, name: 'Dana family' });
+  assert.equal(nameGrade('Max Dana', 'Max Dana', one).grade, 'held');
+  assert.ok(nameGrade('Max Dana', 'Max Dana', one).why.includes(NOT_FAMILY));
+  assert.equal(nameGrade('Max Pike', 'Max Pike', wordsOf({ guardian: { name: 'Dana Pike' }, name: 'Pike family' })).grade, 'verified');
+  assert.equal(nameGrade('Max Dana', 'Max Dana', wordsOf({ guardian: { name: 'Dana Dana' }, name: 'Dana family' })).grade, 'verified', "a family word by the guardian's second word");
+});
+
 // [sheet cell, athlete's name on the portal, grade, a piece of the reason when it is held]
 const TABLE = [
   ['Max Pike', 'Max Pike', 'verified'],
