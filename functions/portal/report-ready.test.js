@@ -10,7 +10,6 @@ const {test, run} = require('./tiny');
 const {fakeDb} = require('./fake-firestore');
 const notify = require('./notify');
 const RR = require('./report-ready');
-const notices = require('./notices');
 
 const sent = [];
 const seen = new Set();
@@ -156,19 +155,33 @@ test('the audience a household-only notice resolves to: parents, and the ' +
 test('LINKS: report-ready opens the family home; the copy names no ' +
     'rating, note or number', () => {
   assert.equal(notify.LINKS['report-ready'], '/portal');
-  assert.deepEqual(notices.reportReady({athlete: {name: 'Ava Testwood'}}), {
+  assert.deepEqual(RR.reportReady({athlete: {name: 'Ava Testwood'}}), {
     title: 'Ava\'s intake report is ready',
     body: 'Ava\'s intake report from RYP Academy is ready. Sign in to the ' +
         'portal to read it.',
   });
-  assert.deepEqual(notices.reportReady({athlete: {name: 'Ava'},
+  assert.deepEqual(RR.reportReady({athlete: {name: 'Ava'},
     grouping: 'household'}), {
     title: 'Your intake reports are ready',
     body: 'Your family\'s intake reports from RYP Academy are ready. Sign ' +
         'in to the portal to read them.',
   });
-  assert.equal(notices.reportReady({athlete: null}).title,
+  assert.equal(RR.reportReady({athlete: null}).title,
       'Your athlete\'s intake report is ready');
+});
+
+test('reportReady: the first name and nothing else; the household wording ' +
+    'names no athlete (hq card 42)', () => {
+  assert.deepEqual(RR.reportReady({athlete: {name: 'Ava Testwood',
+    ratings: {a1: 5}}}), {
+    title: 'Ava\'s intake report is ready',
+    body: 'Ava\'s intake report from RYP Academy is ready. Sign in to the ' +
+        'portal to read it.',
+  });
+  const family = RR.reportReady({athlete: {name: 'Ava Testwood'},
+    grouping: 'household'});
+  assert.equal(family.title, 'Your intake reports are ready');
+  assert.doesNotMatch(family.title + family.body, /Ava|Testwood/);
 });
 
 run();

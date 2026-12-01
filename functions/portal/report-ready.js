@@ -16,7 +16,7 @@
  * picks the key: 'athlete' is one email per athlete's report, 'household'
  * one per family and report. Either way a pull-back and a second release
  * find the row and send nothing. Change one, change both: the page's copy
- * is notices.reportReady (its 'household' wording names no athlete).
+ * is reportReady below (its 'household' wording names no athlete).
  */
 
 'use strict';
@@ -29,6 +29,25 @@ const {MAIL_SECRETS} = require('./secrets');
 
 /** 'athlete' or 'household'. @const {string} */
 const REPORT_EMAIL_GROUPING = 'athlete';
+
+/**
+ * The notice copy for a released report. No rating, note, number or last
+ * name: it only says the report is there. Lives here, not in notices.js,
+ * which stays as the other triggers use it.
+ * @param {{athlete: ?Object, grouping: (string|undefined)}} args The athlete;
+ *     grouping 'household' names no athlete.
+ * @return {{title: string, body: string}} The notice.
+ */
+function reportReady(args) {
+  if (args && args.grouping === 'household') {
+    return {title: 'Your intake reports are ready', body: 'Your family\'s ' +
+        'intake reports from RYP Academy are ready. Sign in to the portal ' +
+        'to read them.'};
+  }
+  const name = notices.firstNameOf(args && args.athlete);
+  return {title: `${name}'s intake report is ready`, body: `${name}'s intake ` +
+      'report from RYP Academy is ready. Sign in to the portal to read it.'};
+}
 
 /**
  * The notice's subject key for a grouping.
@@ -82,7 +101,7 @@ async function handleReportReleased(change, context, deps) {
   const householdId = athlete && athlete.householdId;
   const household = await bodyOf(store, 'households', householdId);
   if (!athlete || !household) return 'skipped';
-  const copy = notices.reportReady({athlete, grouping});
+  const copy = reportReady({athlete, grouping});
   const res = await notify.sendNotice({
     kind: 'report-ready',
     category: 'progress',
@@ -122,5 +141,6 @@ module.exports = {
   REPORT_EMAIL_GROUPING,
   handleReportReleased,
   onSeasonReportReleased,
+  reportReady,
   subjectKeyFor,
 };
