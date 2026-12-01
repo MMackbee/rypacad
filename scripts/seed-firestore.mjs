@@ -1629,6 +1629,43 @@ function buildDocs(portal) {
     eventLinks.set('workshop-1', { meetUrl: 'https://example.com/workshop-link-placeholder' });
   }
 
+  // Intake reports (hq card 42, 2026-11-30), every state the page and roster show, for the made-up
+  // Whitfield athletes: jordan released (both marks), reese hidden and ready (both marks), nico hidden
+  // with the Fitness mark missing; and the sample text, approved. All SAMPLE wording, nothing real.
+  const reportsOf = (id, status) => new Map([['2026-27-intake', {
+    athleteId: id,
+    reportId: '2026-27-intake',
+    status,
+    ratings: { a1: 4, a2: 3, a3: id === 'reese' ? null : 5, a4: 2 },
+    focus: { a1: 'Sample focus line', a2: null, a3: 'Sample focus line', a4: null },
+    notes: { enjoyed: 'Sample note.\nA second line.', swing: 'Sample note.', coach: null },
+    predictedSpeed: 88.5,
+    powerScore: 312,
+    writtenBy: 'Sample Writer',
+    importedAt: new Date(),
+    releasedAt: status === 'released' ? new Date() : null,
+    releasedBy: status === 'released' ? 'owner' : null,
+  }]]);
+  const marksOf = (id, both) => new Map([
+    ['parallaxIntake', { athleteId: id, at: new Date(), by: 'owner', byName: 'Owner' }],
+    ...(both ? [['fitnessAssessment', { athleteId: id, at: new Date(), by: 'owner', byName: 'Owner' }]] : []),
+  ]);
+  const reportTexts = new Map([['2026-27-intake', {
+    title: 'SAMPLE TEXT: report title',
+    intro: 'SAMPLE TEXT: opening paragraph.\n\nSAMPLE TEXT: a second paragraph.',
+    areas: [1, 2, 3, 4].map((n) => ({
+      title: `SAMPLE TEXT: area ${n} title`,
+      body: `SAMPLE TEXT: area ${n} body.`,
+      linkLabel: n === 1 ? 'SAMPLE TEXT: link label' : null,
+      linkUrl: n === 1 ? 'https://example.com/sample' : null,
+    })),
+    scale: 'SAMPLE TEXT: how to read the five steps.',
+    numbers: 'SAMPLE TEXT: a note on the two numbers.',
+    closing: 'SAMPLE TEXT: closing paragraph.',
+    approved: true,
+    updatedAt: new Date(),
+  }]]);
+
   return {
     packages,
     events,
@@ -1650,6 +1687,13 @@ function buildDocs(portal) {
     calendlyEvents,
     notifications,
     'mentalNotes/jordan/entries': mentalEntries,
+    'athletes/jordan/seasonReports': reportsOf('jordan', 'released'),
+    'athletes/reese/seasonReports': reportsOf('reese', 'hidden'),
+    'athletes/nico/seasonReports': reportsOf('nico', 'hidden'),
+    'athletes/jordan/milestones': marksOf('jordan', true),
+    'athletes/reese/milestones': marksOf('reese', true),
+    'athletes/nico/milestones': marksOf('nico', false),
+    reportTexts,
     contractCheckins,
     config,
     mentalConsents: consent.mentalConsents,

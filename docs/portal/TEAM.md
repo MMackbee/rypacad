@@ -3759,3 +3759,97 @@ cache refreshes within ten minutes or on reopening).
 
 Release (the owner's): rules first, then the frontend. Before the rules, a
 fitness tick is refused and the roster says "Not saved. Tap to try again."
+
+## Intake reports (hq card 42, 2026-11-30)
+
+One report per athlete, written by the mental performance coach in the owner's
+sheet, taken in by a script the owner runs (hidden), released by the owner in
+the portal, read by the athlete's household. The academy's real wording is
+never in this repo: the fixed text lives in the database.
+
+### `athletes/{athleteId}/seasonReports/{reportId}`
+
+`reportId` is `2026-27-intake` today (the end-of-season report will add a
+second; nothing may assume one per athlete).
+
+| Field | Type | Notes |
+|---|---|---|
+| `athleteId`, `reportId` | string | the path's ids |
+| `status` | string | `hidden` or `released` |
+| `ratings` | map | `a1`..`a4`, each an integer 1 to 5 or null |
+| `focus` | map | `a1`..`a4`, each a string of at most 120 characters or null |
+| `notes` | map | `enjoyed`, `swing`, `coach`, each at most 600 characters or null |
+| `predictedSpeed` | number or null | mph, stored as given; no formula in the app |
+| `powerScore` | number or null | stored as given |
+| `writtenBy` | string or null | at most 40 characters |
+| `importedAt` | timestamp | the server's time at the last import |
+| `releasedAt`, `releasedBy` | timestamp, string | null while hidden |
+
+The four areas are `a1` to `a4` in the order of the sheet's columns
+(Scientist, Engineer, Warrior, Artist); their titles are in the text document.
+Who: the import script writes it with admin rights (content, always `hidden`).
+Staff (coach, mental, ops, owner, any specialist) read any report. A family
+reads a report only once `released`: a parent of the athlete's household, or
+the athlete's own login when that login is the 18+ member who created their
+own household. A child's own login does not (one function, `srFamilyOk`).
+Nobody creates or deletes from a browser. The owner's one update changes
+`status`, `releasedAt` and `releasedBy` only: release (`hidden` to `released`;
+both `milestones/parallaxIntake` and `milestones/fitnessAssessment` exist and
+`reportTexts/{reportId}.approved == true`) or pull back. A family reads with a
+query filtered to `status == 'released'`; there is no collection-group rule.
+Rules: the `seasonReports` block under `athletes`; probe:
+`scripts/rules-probes/season-reports.mjs`.
+
+### `reportTexts/{reportId}`
+
+The academy's fixed wording: `title` (80), `intro` (optional, 1500), `areas`
+(exactly four of `title` 60, `body` 2000, optional `linkLabel` 80 and
+`linkUrl`, which must start with `https://`), `scale` (800), `numbers`
+(optional, 800), `closing` (optional, 2000), `approved` (bool), `updatedAt`.
+Plain text; a blank line starts a paragraph. Any account with a role document
+reads it; nobody writes it from a browser. The page shows nothing from it to a
+family until `approved` is true; staff see marked stand-in text meanwhile.
+
+### The scripts (owner runs them; both only print a plan without `--yes`)
+
+- `scripts/set-report-text.mjs --file <json> [--prod] [--replace-approved] [--yes]`
+  validates and prints the text, stores it with `approved: false`; refuses over
+  approved text unless `--replace-approved` (then families with a released
+  report see the new wording at once). `--approve [--prod] [--yes]` approves the
+  stored text. Sample: `scripts/fixtures/report-text-sample.json`.
+- `scripts/import-intake-reports.mjs --file <csv> [--prod] [--allow-test-family] [--yes]`
+  reads the sheet's CSV export; a child is found by the parent's sign-in email
+  and the first word of the `Name` cell; refusals are listed with their row
+  number; an identical row is "unchanged"; a differing row against a released
+  report is refused (pull it back first); `--yes` writes hidden reports only.
+  Sample: `scripts/fixtures/intake-reports-sample.csv` (made-up athletes).
+
+### The email
+
+`onSeasonReportReleased` (`functions/portal/report-ready.js`) fires when
+`status` goes to `released` and sends one `report-ready` notice (category
+`progress`, so it follows the family's Progress summaries setting) through
+`sendNotice` to the household with no `athleteId`: the parents and a
+self-managed adult, never a child's login. The ledger key is
+`report-ready_<subjectKey>`; `REPORT_EMAIL_GROUPING` (`athlete` or
+`household`) picks `<athleteId>_<reportId>` or `<householdId>_<reportId>`, so a
+pull-back and a second release send nothing.
+
+### Release order (the owner's)
+
+Functions (the new trigger), then rules, then the push. Then: load the text
+(plan run, real run, look at a report as the owner, `--approve`), run the
+import's plan, run the import, tick marks as needed, release (one at a time
+from the report page, or "Release all ready" on the roster).
+
+### Change one, change both
+
+- The family test in the rules (`srFamilyOk`) and the route's roles in
+  `PortalRoutes.js` (`reports/:athleteId/:reportId`), and the cards that show
+  the report.
+- The limits block in `scripts/lib/intake-report.mjs` (scale, caps, number
+  ranges, text limits), the sheet's headings in the same file, and the page
+  that lays them out.
+- `REPORT_EMAIL_GROUPING` and the `reportReady` copy in `notices.js`.
+- `REPORT_ID` in `scripts/lib/intake-report.mjs`, `data/seasonReport.js` and
+  the rules' release check on `reportTexts/{reportId}`.
