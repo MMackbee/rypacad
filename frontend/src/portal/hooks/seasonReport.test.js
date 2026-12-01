@@ -1,0 +1,134 @@
+/**
+ * hooks/seasonReport.js (hq card 42): the family read is a filtered query,
+ * never a bare get; release and pull back write exactly three fields; seed
+ * mode makes no call. firebase/firestore and live.js are mocked.
+ */
+const mockCalls = [];
+const mockDocs = { report: null, text: null, marks: {} };
+jest.mock('../../firebase', () => ({ db: { fake: true } }));
+jest.mock('firebase/firestore', () => ({
+  collection: (_db, ...path) => ({ kind: 'collection', path: path.join('/') }),
+  doc: (_db, ...path) => ({ kind: 'doc', path: path.join('/') }),
+  where: (f, op, v) => ({ f, op, v }),
+  query: (c, ...w) => ({ kind: 'query', c, w }),
+  serverTimestamp: () => 'SERVER_TIME',
+  getDoc: async (ref) => {
+    mockCalls.push(['getDoc', ref.path]);
+    const parts = ref.path.split('/');
+    const data = parts[0] === 'reportTexts' ? mockDocs.text : parts[2] === 'milestones' ? mockDocs.marks[parts[3]] : mockDocs.report;
+    return { exists: () => Boolean(data), id: parts[parts.length - 1], data: () => data };
+  },
+  getDocs: async (q) => {
+    mockCalls.push(['getDocs', q.c.path, JSON.stringify(q.w)]);
+    const row = mockDocs.report && mockDocs.report.status === 'released' ? [{ id: '2026-27-intake', data: () => mockDocs.report }] : [];
+    return { docs: row };
+  },
+  updateDoc: async (ref, data) => { mockCalls.push(['updateDoc', ref.path, data]); },
+  writeBatch: () => {
+    const ops = [];
+    return { update: (ref, data) => ops.push([ref.path, data]), commit: async () => { mockCalls.push(['batch', ops]); } };
+  },
+}));
+const mockLive = { value: true, user: { uid: 'u1', role: 'owner' } };
+jest.mock('./live', () => ({
+  ...jest.requireActual('./live'),
+  __esModule: true,
+  isLive: () => mockLive.value,
+  fetchCurrentUser: async () => mockLive.user,
+  fetchAthlete: async (id) => ({ id, name: 'Ava Testwood' }),
+  requireUser: () => ({ uid: mockLive.user.uid }),
+}));
+
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { pullBackReport, readReport, releaseReport, releaseReports, useReports, useSeasonReport } from './seasonReport';
+
+const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+async function mountHook(useHook) {
+  const result = { current: null };
+  function Probe() { result.current = useHook(); return null; }
+  const root = createRoot(document.createElement('div'));
+  await act(async () => { root.render(<Probe />); });
+  await settle();
+  await settle();
+  return { result, unmount: () => act(async () => root.unmount()) };
+}
+
+beforeEach(() => {
+  mockCalls.length = 0;
+  mockLive.value = true;
+  mockLive.user = { uid: 'u1', role: 'owner' };
+  mockDocs.report = { status: 'released', ratings: { a1: 4 } };
+  mockDocs.text = { approved: true, title: 'SAMPLE TEXT: t', areas: [] };
+  mockDocs.marks = { parallaxIntake: { by: 'x' }, fitnessAssessment: { by: 'x' } };
+});
+
+test('a family read is a query on the athlete\'s seasonReports filtered to released, never a bare get', async () => {
+  const report = await readReport('ava', '2026-27-intake', false);
+  expect(report).toMatchObject({ id: '2026-27-intake', status: 'released' });
+  expect(mockCalls).toEqual([['getDocs', 'athletes/ava/seasonReports', JSON.stringify([{ f: 'status', op: '==', v: 'released' }])]]);
+  expect(mockCalls.some((c) => c[0] === 'getDoc')).toBe(false);
+  mockCalls.length = 0;
+  mockDocs.report = { status: 'hidden' };
+  expect(await readReport('ava', '2026-27-intake', false)).toBeNull();
+});
+
+test('a staff read is one getDoc of the report', async () => {
+  mockDocs.report = { status: 'hidden' };
+  expect(await readReport('ava', '2026-27-intake', true)).toMatchObject({ status: 'hidden' });
+  expect(mockCalls).toEqual([['getDoc', 'athletes/ava/seasonReports/2026-27-intake']]);
+});
+
+test('useSeasonReport as a parent: the filtered query, the text, no marks read; as the owner: the marks too', async () => {
+  mockLive.user = { uid: 'p1', role: 'parent' };
+  const parent = await mountHook(() => useSeasonReport('ava'));
+  expect(parent.result.current.data).toMatchObject({ staff: false, marks: null, report: { status: 'released' }, athlete: { name: 'Ava Testwood' } });
+  expect(mockCalls.map((c) => c[0] + ' ' + c[1])).toEqual(expect.arrayContaining(['getDocs athletes/ava/seasonReports', 'getDoc reportTexts/2026-27-intake']));
+  expect(mockCalls.some((c) => String(c[1]).includes('milestones'))).toBe(false);
+  await parent.unmount();
+  mockCalls.length = 0;
+  mockLive.user = { uid: 'o1', role: 'owner' };
+  const owner = await mountHook(() => useSeasonReport('ava'));
+  expect(owner.result.current.data).toMatchObject({ staff: true, marks: { parallax: true, fitness: true } });
+  await owner.unmount();
+});
+
+test('useReports: one read per athlete, a failed one is that athlete\'s null', async () => {
+  mockLive.user = { uid: 'p1', role: 'parent' };
+  const r = await mountHook(() => useReports(['ava', 'ava', null, 'bo']));
+  expect(Object.keys(r.result.current.data)).toEqual(['ava', 'bo']);
+  expect(mockCalls.filter((c) => c[0] === 'getDocs')).toHaveLength(2);
+  await r.unmount();
+});
+
+test('release writes exactly status, releasedAt and releasedBy; pull back the same three', async () => {
+  await releaseReport('ava');
+  await pullBackReport('ava');
+  expect(mockCalls).toEqual([
+    ['updateDoc', 'athletes/ava/seasonReports/2026-27-intake', { status: 'released', releasedAt: 'SERVER_TIME', releasedBy: 'u1' }],
+    ['updateDoc', 'athletes/ava/seasonReports/2026-27-intake', { status: 'hidden', releasedAt: null, releasedBy: null }],
+  ]);
+  for (const c of mockCalls) expect(Object.keys(c[2]).sort()).toEqual(['releasedAt', 'releasedBy', 'status']);
+});
+
+test('release for a household is one batched write of the same three fields each', async () => {
+  await releaseReports(['ava', 'bo']);
+  expect(mockCalls).toHaveLength(1);
+  expect(mockCalls[0][0]).toBe('batch');
+  expect(mockCalls[0][1].map((o) => o[0])).toEqual(['athletes/ava/seasonReports/2026-27-intake', 'athletes/bo/seasonReports/2026-27-intake']);
+  for (const o of mockCalls[0][1]) expect(Object.keys(o[1]).sort()).toEqual(['releasedAt', 'releasedBy', 'status']);
+});
+
+test('seed mode serves the seed with no call; release flips it in this session only', async () => {
+  mockLive.value = false;
+  const r = await mountHook(() => useSeasonReport('reese'));
+  expect(r.result.current.data).toMatchObject({ staff: true, report: { status: 'hidden' }, text: { approved: true } });
+  await releaseReport('reese');
+  await pullBackReport('reese');
+  const cards = await mountHook(() => useReports(['jordan', 'reese']));
+  expect(cards.result.current.data.jordan.status).toBe('released');
+  expect(cards.result.current.data.reese.status).toBe('hidden');
+  expect(mockCalls).toEqual([]);
+  await r.unmount();
+  await cards.unmount();
+});

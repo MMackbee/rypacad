@@ -1,0 +1,135 @@
+/**
+ * Intake reports (hq card 42, 2026-11-30): the pure side of the report page,
+ * its cards and the roster line. No Firebase here.
+ *
+ * Change one, change both: REPORT_ID and the four area keys are
+ * scripts/lib/intake-report.mjs; who may read a released report is the rules'
+ * srFamilyOk and the route's roles in PortalRoutes.js; the copy below is
+ * stand-in wording until the owner approves it (hq card 42).
+ */
+
+export const REPORT_ID = '2026-27-intake';
+export const AREA_KEYS = ['a1', 'a2', 'a3', 'a4'];
+export const STATUS = { hidden: 'hidden', released: 'released' };
+export const RATING_MAX = 5;
+
+/** Page labels. */
+export const LABEL = {
+  enjoyed: 'What we enjoyed', focus: 'Focus', swing: 'Parallax and swing', speed: 'Predicted clubhead speed', mph: 'mph',
+  power: 'Power score', coach: "Coach's notes", scale: 'Rating scale', summary: 'Summary', writtenBy: 'Written by', notRated: 'Not rated',
+};
+export const ratingWords = (n) => (Number.isInteger(n) && n >= 1 && n <= RATING_MAX ? `${n} of ${RATING_MAX}` : LABEL.notRated);
+
+/** What a family reads when there is nothing to show. */
+export const FAMILY_NOT_AVAILABLE = 'This report is not available yet.';
+export const FAMILY_PREPARING = 'This report is being prepared. Please check back soon.';
+export const LOAD_ERROR = "This report didn't load. Check your connection and try again.";
+
+/** Staff lines. */
+export const STAFF_HIDDEN = 'Hidden: families cannot see this report.';
+export const staffReleasedLine = (dateLabel) => `Released ${dateLabel}.`;
+export const STAFF_TEXT_MISSING = "The academy's text is not loaded or not approved. This page shows stand-in text and the report cannot be released.";
+
+/** Why a report cannot be released. */
+export const REASON = {
+  parallax: 'Parallax mark missing',
+  fitness: 'Fitness mark missing',
+  text: "The academy's text is not approved",
+  released: 'Already released',
+  none: 'Nothing imported',
+};
+
+/** Controls. */
+export const CONTROL = {
+  release: 'Release to the family', pullBack: 'Pull back', yes: 'Yes', cancel: 'Cancel',
+  confirmRelease: 'Release this report? The family is emailed.',
+  confirmPullBack: 'Pull this report back? The family will no longer see it.',
+  failed: 'That did not save. Check your connection and try again.',
+};
+
+/** Cards. */
+export const CARD = { open: 'Open report', staffTitle: 'Intake report', title: (first) => `${first}'s intake report` };
+
+/** Roster. */
+export const ROSTER = {
+  ready: 'Hidden · ready to release', waiting: (what) => `Hidden · waiting on ${what}`, released: (dateLabel) => `Released ${dateLabel}`,
+  filter: 'Report ready', all: (n) => `Release all ready (${n})`, confirmAll: (n) => `Release ${n} reports? Each family is emailed.`,
+  progress: (i, n) => `Released ${i} of ${n}`, textNotApproved: "Release all is off: the academy's text is not approved.",
+};
+
+const STAND = 'STAND-IN TEXT:';
+/** The stand-in text staff see before an approved text exists. It is never shown to a family. */
+export const STAND_IN_TEXT = {
+  title: `${STAND} intake report`,
+  intro: `${STAND} opening paragraph.\n\n${STAND} a second paragraph.`,
+  areas: AREA_KEYS.map((k, i) => ({ title: `${STAND} area ${i + 1}`, body: `${STAND} what this area is about.`, linkLabel: null, linkUrl: null })),
+  scale: `${STAND} how to read the five steps.`,
+  numbers: `${STAND} a note on the two numbers.`,
+  closing: `${STAND} closing paragraph.`,
+  approved: false,
+};
+
+/** A report is something to show: the stored document has a status. */
+export const isReport = (r) => Boolean(r) && (r.status === STATUS.hidden || r.status === STATUS.released);
+/** The text a family may see: stored and approved, nothing else. */
+export const textUsable = (t) => Boolean(t) && t.approved === true && typeof t.title === 'string' && Array.isArray(t.areas);
+
+/** Plain text into paragraphs: a blank line starts a new one; lines inside one stay (rendered with pre-line). */
+export function paragraphs(text) {
+  if (typeof text !== 'string') return [];
+  return text.replace(/\r\n?/g, '\n').split(/\n[ \t]*\n/).map((p) => p.trim()).filter(Boolean);
+}
+
+/** A link is shown only when it is https:// (a stored javascript: or http: link is dropped). */
+export const linkAllowed = (url) => typeof url === 'string' && /^https:\/\/[^\s]+$/.test(url);
+
+/**
+ * Why the owner cannot release this report now, as short plain reasons. Empty means it can be.
+ * @param {{report: ?object, marks: {parallax: boolean, fitness: boolean}, textApproved: boolean}} a
+ */
+export function releaseReasons({ report, marks, textApproved }) {
+  if (!isReport(report)) return [REASON.none];
+  if (report.status === STATUS.released) return [REASON.released];
+  const out = [];
+  if (!marks?.parallax) out.push(REASON.parallax);
+  if (!marks?.fitness) out.push(REASON.fitness);
+  if (!textApproved) out.push(REASON.text);
+  return out;
+}
+
+/** Summary rows: area title, rating in words, focus line (or null). */
+export function summaryRows(report, text) {
+  return AREA_KEYS.map((k, i) => ({
+    key: k, title: text?.areas?.[i]?.title ?? '', rating: ratingWords(report?.ratings?.[k]), focus: report?.focus?.[k] ?? null,
+  }));
+}
+
+const toMs = (t) => (t && typeof t.toMillis === 'function' ? t.toMillis() : t instanceof Date ? t.getTime() : typeof t === 'string' ? Date.parse(t) : null);
+/** 'Nov 30' in the academy's time zone, or '' when there is no usable time. */
+export function dateLabel(t) {
+  const ms = toMs(t);
+  if (ms == null || Number.isNaN(ms)) return '';
+  return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'America/Chicago' }).format(new Date(ms));
+}
+
+/** The staff line at the top of the page. */
+export const staffLine = (report) => (report?.status === STATUS.released ? staffReleasedLine(dateLabel(report.releasedAt) || 'earlier') : STAFF_HIDDEN);
+
+/**
+ * The roster's line for one athlete's report: null when nothing is imported.
+ * @param {?object} report
+ * @param {{parallax: boolean, fitness: boolean}} marks
+ */
+export function rosterLine(report, marks) {
+  if (!isReport(report)) return null;
+  if (report.status === STATUS.released) return ROSTER.released(dateLabel(report.releasedAt) || 'earlier');
+  const missing = [!marks?.parallax && 'Parallax', !marks?.fitness && 'Fitness'].filter(Boolean);
+  return missing.length ? ROSTER.waiting(missing.join(' and ')) : ROSTER.ready;
+}
+
+/** Ready: hidden with both marks (the text is a separate, report-wide fact). */
+export const rosterReady = (report, marks) => isReport(report) && report.status === STATUS.hidden && Boolean(marks?.parallax) && Boolean(marks?.fitness);
+export const rosterReleased = (report) => isReport(report) && report.status === STATUS.released;
+
+export const reportPath = (athleteId, reportId = REPORT_ID) => `/portal/reports/${athleteId}/${reportId}`;
+export const firstNameOf = (name) => String(name ?? '').trim().split(/\s+/)[0] || 'Your athlete';

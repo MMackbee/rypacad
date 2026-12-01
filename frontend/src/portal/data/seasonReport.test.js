@@ -1,0 +1,91 @@
+import {
+  AREA_KEYS, CARD, REASON, ROSTER, STAND_IN_TEXT, STAFF_HIDDEN, dateLabel, isReport, linkAllowed, paragraphs, ratingWords, releaseReasons, reportPath,
+  rosterLine, rosterReady, staffLine, summaryRows, textUsable,
+} from './seasonReport';
+
+const both = { parallax: true, fitness: true };
+const hidden = { status: 'hidden' };
+
+test('releaseReasons: every reason, in order, and none when it can be released', () => {
+  expect(releaseReasons({ report: null, marks: both, textApproved: true })).toEqual([REASON.none]);
+  expect(releaseReasons({ report: { status: 'released' }, marks: both, textApproved: true })).toEqual([REASON.released]);
+  expect(releaseReasons({ report: hidden, marks: { parallax: false, fitness: true }, textApproved: true })).toEqual([REASON.parallax]);
+  expect(releaseReasons({ report: hidden, marks: { parallax: true, fitness: false }, textApproved: true })).toEqual([REASON.fitness]);
+  expect(releaseReasons({ report: hidden, marks: both, textApproved: false })).toEqual([REASON.text]);
+  expect(releaseReasons({ report: hidden, marks: { parallax: false, fitness: false }, textApproved: false })).toEqual([REASON.parallax, REASON.fitness, REASON.text]);
+  expect(releaseReasons({ report: hidden, marks: null, textApproved: true })).toEqual([REASON.parallax, REASON.fitness]);
+  expect(releaseReasons({ report: hidden, marks: both, textApproved: true })).toEqual([]);
+  expect(Object.values(REASON)).toEqual(['Parallax mark missing', 'Fitness mark missing', "The academy's text is not approved", 'Already released', 'Nothing imported']);
+});
+
+test('paragraphs: a blank line starts a new one, CRLF is the same, empties are dropped', () => {
+  expect(paragraphs('one\n\ntwo')).toEqual(['one', 'two']);
+  expect(paragraphs('one\r\n\r\ntwo\r\nstill two')).toEqual(['one', 'two\nstill two']);
+  expect(paragraphs('  \n\n one \n \n\n\n two ')).toEqual(['one', 'two']);
+  expect(paragraphs('')).toEqual([]);
+  expect(paragraphs(null)).toEqual([]);
+});
+
+const SCRIPT_URL = ['java', 'script:alert(1)'].join('');
+test('linkAllowed: only https://; javascript:, http:, data: and a spaced url are refused', () => {
+  expect(linkAllowed('https://example.com/a?b=c')).toBe(true);
+  for (const bad of [SCRIPT_URL, 'http://example.com', 'data:text/html,x', '//example.com', 'https://a b', 'HTTPS://example.com', '', null, undefined, 5]) {
+    expect(linkAllowed(bad)).toBe(false);
+  }
+});
+
+test('ratingWords: "4 of 5" or "Not rated", never a number out of the scale', () => {
+  expect(ratingWords(4)).toBe('4 of 5');
+  for (const bad of [null, undefined, 0, 6, 3.5, '4']) expect(ratingWords(bad)).toBe('Not rated');
+});
+
+test('stand-in text: every fixed block begins STAND-IN TEXT:, four areas, never approved', () => {
+  const blocks = [STAND_IN_TEXT.title, STAND_IN_TEXT.intro, STAND_IN_TEXT.scale, STAND_IN_TEXT.numbers, STAND_IN_TEXT.closing,
+    ...STAND_IN_TEXT.areas.flatMap((a) => [a.title, a.body])];
+  for (const b of blocks) expect(b.startsWith('STAND-IN TEXT:')).toBe(true);
+  expect(STAND_IN_TEXT.areas).toHaveLength(4);
+  expect(textUsable(STAND_IN_TEXT)).toBe(false);
+});
+
+test('textUsable: approved true and a shape, nothing else', () => {
+  const t = { title: 'x', areas: [], approved: true };
+  expect(textUsable(t)).toBe(true);
+  expect(textUsable({ ...t, approved: false })).toBe(false);
+  expect(textUsable({ ...t, approved: 'true' })).toBe(false);
+  expect(textUsable(null)).toBe(false);
+  expect(textUsable({ ...t, areas: undefined })).toBe(false);
+});
+
+test('summaryRows: area title, rating in words, focus or null, in the sheet order', () => {
+  const text = { areas: [{ title: 'A' }, { title: 'B' }, { title: 'C' }, { title: 'D' }] };
+  const rows = summaryRows({ ratings: { a1: 5, a2: null, a3: 1 }, focus: { a1: 'f1', a3: 'f3' } }, text);
+  expect(rows.map((r) => r.key)).toEqual(AREA_KEYS);
+  expect(rows.map((r) => [r.title, r.rating, r.focus])).toEqual([['A', '5 of 5', 'f1'], ['B', 'Not rated', null], ['C', '1 of 5', 'f3'], ['D', 'Not rated', null]]);
+});
+
+test('staffLine and rosterLine: hidden, released with a date, waiting on the missing marks', () => {
+  const released = { status: 'released', releasedAt: new Date('2026-12-02T18:00:00Z') };
+  expect(dateLabel(released.releasedAt)).toBe('Dec 2');
+  expect(dateLabel(null)).toBe('');
+  expect(staffLine(hidden)).toBe(STAFF_HIDDEN);
+  expect(staffLine(released)).toBe('Released Dec 2.');
+  expect(rosterLine(null, both)).toBeNull();
+  expect(rosterLine(hidden, both)).toBe('Hidden · ready to release');
+  expect(rosterLine(hidden, { parallax: false, fitness: true })).toBe('Hidden · waiting on Parallax');
+  expect(rosterLine(hidden, { parallax: true, fitness: false })).toBe('Hidden · waiting on Fitness');
+  expect(rosterLine(hidden, { parallax: false, fitness: false })).toBe('Hidden · waiting on Parallax and Fitness');
+  expect(rosterLine(released, { parallax: false, fitness: false })).toBe('Released Dec 2');
+  expect(rosterReady(hidden, both)).toBe(true);
+  expect(rosterReady(hidden, { parallax: true, fitness: false })).toBe(false);
+  expect(rosterReady(released, both)).toBe(false);
+});
+
+test('copy constants and paths', () => {
+  expect(CARD.title('Ava')).toBe("Ava's intake report");
+  expect(ROSTER.all(3)).toBe('Release all ready (3)');
+  expect(ROSTER.confirmAll(3)).toBe('Release 3 reports? Each family is emailed.');
+  expect(ROSTER.progress(2, 3)).toBe('Released 2 of 3');
+  expect(reportPath('ava')).toBe('/portal/reports/ava/2026-27-intake');
+  expect(isReport({ status: 'hidden' })).toBe(true);
+  expect(isReport({ status: 'draft' })).toBe(false);
+});

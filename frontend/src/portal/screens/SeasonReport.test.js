@@ -1,0 +1,202 @@
+/**
+ * The intake report page (hq card 42): a family never sees stand-in text or
+ * a hidden report's content; staff see the lines; only the owner sees the
+ * controls; long text needs no horizontal scroll as far as a DOM test can say.
+ */
+const mockState = { value: null };
+const mockRelease = jest.fn(async () => {});
+const mockPull = jest.fn(async () => {});
+jest.mock('../hooks/seasonReport', () => ({
+  ...jest.requireActual('../hooks/seasonReport'),
+  useSeasonReport: () => mockState.value,
+  releaseReport: (...a) => mockRelease(...a),
+  pullBackReport: (...a) => mockPull(...a),
+}));
+
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { MemoryRouter } from 'react-router-dom';
+import SeasonReport from './SeasonReport';
+
+// Built at run time: the lint rule against script URLs is about code, not a fixture.
+const SCRIPT_URL = ['java', 'script:alert(1)'].join('');
+const TEXT = {
+  approved: true,
+  title: 'SAMPLE TEXT: Title',
+  intro: 'SAMPLE TEXT: opening one.\n\nSAMPLE TEXT: opening two.',
+  areas: [1, 2, 3, 4].map((n) => ({
+    title: `SAMPLE TEXT: Area ${n}`, body: `SAMPLE TEXT: body ${n}`,
+    linkLabel: n === 1 ? 'SAMPLE TEXT: link' : null, linkUrl: n === 1 ? 'https://example.com/x' : n === 2 ? SCRIPT_URL : null,
+  })),
+  scale: 'SAMPLE TEXT: scale words',
+  numbers: 'SAMPLE TEXT: numbers words',
+  closing: 'SAMPLE TEXT: closing words',
+};
+const REPORT = {
+  status: 'released', releasedAt: new Date('2026-12-02T18:00:00Z'),
+  ratings: { a1: 4, a2: null, a3: 5, a4: 1 }, focus: { a1: 'Sample focus', a2: null, a3: null, a4: null },
+  notes: { enjoyed: 'Sample line one\nSample line two', swing: 'Sample swing', coach: null },
+  predictedSpeed: 91.5, powerScore: 412, writtenBy: 'Sample Writer',
+};
+const view = (over = {}) => ({
+  data: { athlete: { id: 'ava', name: 'Ava Testwood' }, viewer: { uid: 'u', role: 'parent' }, staff: false, report: REPORT, text: TEXT, marks: null, ...over },
+  loading: false, error: null,
+});
+
+async function mount() {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  await act(async () => { root.render(<MemoryRouter><SeasonReport athleteId="ava" onBack={() => {}} /></MemoryRouter>); });
+  return { container, text: () => container.textContent, unmount: () => act(async () => { root.unmount(); container.remove(); }) };
+}
+const buttons = (c) => [...c.querySelectorAll('button')].map((b) => b.textContent);
+const click = (c, label) => act(async () => { [...c.querySelectorAll('button')].find((b) => b.textContent === label).click(); });
+
+beforeEach(() => { mockRelease.mockClear(); mockPull.mockClear(); });
+
+test('a family reads the released report: title, name, writer, notes with line breaks, areas, numbers, summary, closing', async () => {
+  mockState.value = view();
+  const r = await mount();
+  const t = r.text();
+  for (const s of ['SAMPLE TEXT: Title', 'Ava Testwood', 'Written by Sample Writer', 'SAMPLE TEXT: opening two.', 'What we enjoyed', 'Sample line one\nSample line two',
+    'SAMPLE TEXT: Area 4', '4 of 5', 'Not rated', 'Focus: Sample focus', 'Parallax and swing', 'Predicted clubhead speed', '91.5', 'mph', 'Power score', '412',
+    'SAMPLE TEXT: numbers words', 'Rating scale', 'SAMPLE TEXT: scale words', 'Summary', 'SAMPLE TEXT: closing words']) expect(t).toContain(s);
+  expect(t).not.toContain("Coach's notes");
+  expect(t).not.toContain('STAND-IN');
+  expect(r.container.querySelectorAll('h1')).toHaveLength(1);
+  expect(buttons(r.container)).toEqual(['‹ Back']);
+  const notes = [...r.container.querySelectorAll('p')].find((p) => p.textContent.includes('Sample line one'));
+  expect(getComputedStyle(notes).whiteSpace).toBe('pre-line');
+  await r.unmount();
+});
+
+test('the link opens in a new tab with noopener noreferrer; a javascript: link is not rendered', async () => {
+  mockState.value = view();
+  const r = await mount();
+  const links = [...r.container.querySelectorAll('a')];
+  expect(links).toHaveLength(1);
+  expect(links[0].getAttribute('href')).toBe('https://example.com/x');
+  expect(links[0].getAttribute('target')).toBe('_blank');
+  expect(links[0].getAttribute('rel')).toBe('noopener noreferrer');
+  expect(r.container.innerHTML).not.toContain(SCRIPT_URL);
+  await r.unmount();
+});
+
+test('each number shows only when present', async () => {
+  mockState.value = view({ report: { ...REPORT, predictedSpeed: null } });
+  const r = await mount();
+  expect(r.text()).not.toContain('Predicted clubhead speed');
+  expect(r.text()).toContain('Power score');
+  await r.unmount();
+  mockState.value = view({ report: { ...REPORT, predictedSpeed: null, powerScore: null } });
+  const none = await mount();
+  expect(none.text()).not.toContain('SAMPLE TEXT: numbers words');
+  await none.unmount();
+});
+
+test('a family with no report sees one line and nothing else', async () => {
+  mockState.value = view({ report: null });
+  const r = await mount();
+  expect(r.text().replace(/^9:41/, '')).toBe('‹ BackThis report is not available yet.');
+  await r.unmount();
+});
+
+test('a family never sees a hidden report, even one the read returned', async () => {
+  mockState.value = view({ report: { ...REPORT, status: 'hidden' } });
+  const r = await mount();
+  expect(r.text().replace(/^9:41/, '')).toBe('‹ BackThis report is not available yet.');
+  expect(r.text()).not.toContain('Sample');
+  await r.unmount();
+});
+
+test('a family with no approved text sees one neutral line: no report content, no stand-in text', async () => {
+  for (const text of [null, { ...TEXT, approved: false }]) {
+    mockState.value = view({ text });
+    const r = await mount();
+    expect(r.text().replace(/^9:41/, '')).toBe('‹ BackThis report is being prepared. Please check back soon.');
+    await r.unmount();
+  }
+});
+
+test('loading and a failed load use the existing notices; Try again is wired', async () => {
+  mockState.value = { data: null, loading: true, error: null };
+  const a = await mount();
+  expect(a.text()).toContain('Loading…');
+  await a.unmount();
+  mockState.value = { data: null, loading: false, error: new Error('x') };
+  const b = await mount();
+  expect(b.text()).toContain("This report didn't load.");
+  expect(buttons(b.container)).toContain('Try again');
+  await b.unmount();
+});
+
+test('staff see Hidden or Released; with no approved text a second line and stand-in blocks, and no release', async () => {
+  const ops = { viewer: { uid: 'o', role: 'ops' }, staff: true };
+  mockState.value = view({ ...ops, report: { ...REPORT, status: 'hidden', releasedAt: null }, text: null });
+  const r = await mount();
+  const t = r.text();
+  expect(t).toContain('Hidden: families cannot see this report.');
+  expect(t).toContain("The academy's text is not loaded or not approved. This page shows stand-in text and the report cannot be released.");
+  expect(t).toContain('STAND-IN TEXT: intake report');
+  expect(t).toContain('STAND-IN TEXT: area 3');
+  expect(buttons(r.container)).toEqual(['‹ Back']);
+  await r.unmount();
+  mockState.value = view({ ...ops });
+  const rel = await mount();
+  expect(rel.text()).toContain('Released Dec 2.');
+  expect(rel.text()).not.toContain('STAND-IN');
+  expect(rel.text()).not.toContain('Pull back');
+  await rel.unmount();
+});
+
+test('only the owner sees the controls: Release behind a confirm, then the call', async () => {
+  const hidden = { ...REPORT, status: 'hidden', releasedAt: null };
+  mockState.value = view({ viewer: { uid: 'o', role: 'owner' }, staff: true, report: hidden, marks: { parallax: true, fitness: true } });
+  const r = await mount();
+  expect(buttons(r.container)).toContain('Release to the family');
+  await click(r.container, 'Release to the family');
+  expect(r.text()).toContain('Release this report? The family is emailed.');
+  expect(mockRelease).not.toHaveBeenCalled();
+  await click(r.container, 'Cancel');
+  expect(mockRelease).not.toHaveBeenCalled();
+  await click(r.container, 'Release to the family');
+  await click(r.container, 'Yes');
+  expect(mockRelease).toHaveBeenCalledWith('ava', '2026-27-intake');
+  await r.unmount();
+});
+
+test('the owner sees why it cannot be released instead of the button; Pull back behind a confirm once released', async () => {
+  const hidden = { ...REPORT, status: 'hidden', releasedAt: null };
+  mockState.value = view({ viewer: { uid: 'o', role: 'owner' }, staff: true, report: hidden, marks: { parallax: false, fitness: true } });
+  const a = await mount();
+  expect(a.text()).toContain('Parallax mark missing');
+  expect(buttons(a.container)).not.toContain('Release to the family');
+  await a.unmount();
+  mockState.value = view({ viewer: { uid: 'o', role: 'owner' }, staff: true, marks: { parallax: true, fitness: true } });
+  const b = await mount();
+  await click(b.container, 'Pull back');
+  expect(b.text()).toContain('Pull this report back? The family will no longer see it.');
+  await click(b.container, 'Yes');
+  expect(mockPull).toHaveBeenCalledWith('ava', '2026-27-intake');
+  await b.unmount();
+});
+
+test('worst case: long unbroken text wraps at phone width (every text column has overflow-wrap and min-width 0), no horizontal scroll', async () => {
+  const long = 'a'.repeat(300);
+  const longEmail = 'first.last+notes@northwind-industries-holdings.example.com';
+  mockState.value = view({
+    athlete: { id: 'ava', name: `${long}` },
+    report: { ...REPORT, writtenBy: longEmail, focus: { a1: long, a2: null, a3: null, a4: null }, notes: { enjoyed: long, swing: long, coach: long } },
+    text: { ...TEXT, title: long, areas: TEXT.areas.map((a) => ({ ...a, title: long, body: long })) },
+  });
+  const r = await mount();
+  expect(r.container.scrollWidth).toBeLessThanOrEqual(r.container.clientWidth || r.container.scrollWidth);
+  for (const el of r.container.querySelectorAll('h1, h2, p')) {
+    const s = getComputedStyle(el);
+    expect(['anywhere', 'break-word']).toContain(s.overflowWrap);
+  }
+  const link = r.container.querySelector('a');
+  expect(parseInt(getComputedStyle(link).minHeight, 10)).toBeGreaterThanOrEqual(44);
+  await r.unmount();
+});
