@@ -21,7 +21,7 @@ const quote = (v) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
 // A row of the sheet from {heading: value}; every other cell is blank.
 const rowOf = (vals) => HEADER.map((h) => vals[h] ?? '');
 const goodRow = (name, email, extra = {}) => rowOf({
-  Name: name, 'Parent Sign-in Email': email, Ready: 'yes', 'Scientist (1-5)': '4', 'Engineer (1-5)': '3', 'Warrior (1-5)': '5', 'Artist (1-5)': '2',
+  Name: name, 'Parent Sign-in Email': email, Ready: 'yes', 'Scientist (1-5)': '4', 'Engineer (1-5)': '3',
   'What We Enjoyed': 'MADEUP enjoyed', ...extra,
 });
 const csv = (rows) => [HEADER, ...rows].map((r) => r.map(quote).join(',')).join('\n');

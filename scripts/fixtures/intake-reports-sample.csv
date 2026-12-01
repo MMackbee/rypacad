@@ -1,33 +1,33 @@
 ﻿Name,Top Right (kg),Top Left (kg),Avg Top Grip (kg),Vertical Jump (in),MB Chest Pass (ft),MB Overhead Pass (ft),Predicted CHS (mph),Power Score,Scientist (1-5),Scientist Focus,Engineer (1-5),Engineer Focus,Warrior (1-5),Warrior Focus,Artist (1-5),Artist Focus,What We Enjoyed,Parallax & Swing Comment,Coach Notes,Parent Sign-in Email,Ready
-Nico Whitfield,30,31,32,20,25,30,88,300,4,SAMPLE focus one,3,SAMPLE focus two,5,,2,SAMPLE focus four,"SAMPLE note, with a comma and a ""quote""",SAMPLE note,,dana@email.com,yes
-Sage P.,30,31,32,20,25,30,,,4,SAMPLE focus one,3,SAMPLE focus two,5,,2,SAMPLE focus four,SAMPLE note,SAMPLE swing note about Nico,SAMPLE coach note,sam.parker@example.com,yes
-Jordan Whitfield,30,31,32,20,25,30,95,350,4,SAMPLE focus one,3,SAMPLE focus two,5,,2,SAMPLE focus four,SAMPLE note,SAMPLE note,,dana@email.com,yes
-Reese Whitfield,30,31,32,20,25,30,90.5,350,4,SAMPLE focus one,3,SAMPLE focus two,5,,2,SAMPLE focus four,SAMPLE note,SAMPLE note,,dana@email.com,yes
-Reese W,30,31,32,20,25,30,90.5,350,4,SAMPLE focus one,3,SAMPLE focus two,5,,2,SAMPLE focus four,SAMPLE note,SAMPLE a different note,,dana@email.com,yes
-Zoe Whitfield,30,31,32,20,25,30,90.5,350,4,SAMPLE focus one,3,SAMPLE focus two,5,,2,SAMPLE focus four,SAMPLE note,SAMPLE note,,dana@email.com,yes
-Nico Whitfield,30,31,32,20,25,30,90.5,350,4,SAMPLE focus one,3,SAMPLE focus two,5,,2,SAMPLE focus four,SAMPLE note,SAMPLE note,,nobody@example.com,yes
-Nico Whitfield,30,31,32,20,25,30,90.5,350,4,SAMPLE focus one,3,SAMPLE focus two,5,,2,SAMPLE focus four,SAMPLE note,SAMPLE note,,not an email,yes
-Nico Whitfield,30,31,32,20,25,30,90.5,350,3.5,SAMPLE focus one,3,SAMPLE focus two,5,,2,SAMPLE focus four,SAMPLE note,SAMPLE note,,other@example.com,yes
-Nico Whitfield,30,31,32,20,25,30,90.5,350,3-4,SAMPLE focus one,3,SAMPLE focus two,5,,2,SAMPLE focus four,SAMPLE note,SAMPLE note,,other@example.com,yes
-Nico Whitfield,30,31,32,20,25,30,90.5,350,four,SAMPLE focus one,3,SAMPLE focus two,5,,2,SAMPLE focus four,SAMPLE note,SAMPLE note,,other@example.com,yes
-Nico Whitfield,30,31,32,20,25,30,90.5,350,4,xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx,3,,5,,2,,SAMPLE note,SAMPLE note,,other@example.com,yes
-Nico Whitfield,30,31,32,20,25,30,90.5,350,4,SAMPLE focus one,3,SAMPLE focus two,5,,2,SAMPLE focus four,yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,SAMPLE note,,other@example.com,yes
-Nico Whitfield,30,31,32,20,25,30,90.5,350,4,SAMPLEbell,3,,5,,2,,SAMPLE note,SAMPLE note,,other@example.com,yes
-Nico Whitfield,30,31,32,20,25,30,0,350,4,SAMPLE focus one,3,SAMPLE focus two,5,,2,SAMPLE focus four,SAMPLE note,SAMPLE note,,other@example.com,yes
-Nico Whitfield,30,31,32,20,25,30,n/a,350,4,SAMPLE focus one,3,SAMPLE focus two,5,,2,SAMPLE focus four,SAMPLE note,SAMPLE note,,other@example.com,yes
-Nico Whitfield,30,31,32,20,25,30,90.5,350 pts,4,SAMPLE focus one,3,SAMPLE focus two,5,,2,SAMPLE focus four,SAMPLE note,SAMPLE note,,other@example.com,yes
+Nico Whitfield,30,31,32,20,25,30,88,300,4,SAMPLE focus one,3,SAMPLE focus two,,,,,"SAMPLE note, with a comma and a ""quote""",SAMPLE note,,dana@email.com,yes
+Sage P.,30,31,32,20,25,30,,,4,SAMPLE focus one,3,SAMPLE focus two,,,,,SAMPLE note,SAMPLE swing note about Nico,SAMPLE coach note,sam.parker@example.com,yes
+Jordan Whitfield,30,31,32,20,25,30,95,350,4,SAMPLE focus one,3,SAMPLE focus two,,,,,SAMPLE note,SAMPLE note,,dana@email.com,yes
+Reese Whitfield,30,31,32,20,25,30,90.5,350,4,SAMPLE focus one,3,SAMPLE focus two,,,,,SAMPLE note,SAMPLE note,,dana@email.com,yes
+Reese W,30,31,32,20,25,30,90.5,350,4,SAMPLE focus one,3,SAMPLE focus two,,,,,SAMPLE note,SAMPLE a different note,,dana@email.com,yes
+Zoe Whitfield,30,31,32,20,25,30,90.5,350,4,SAMPLE focus one,3,SAMPLE focus two,,,,,SAMPLE note,SAMPLE note,,dana@email.com,yes
+Nico Whitfield,30,31,32,20,25,30,90.5,350,4,SAMPLE focus one,3,SAMPLE focus two,,,,,SAMPLE note,SAMPLE note,,nobody@example.com,yes
+Nico Whitfield,30,31,32,20,25,30,90.5,350,4,SAMPLE focus one,3,SAMPLE focus two,,,,,SAMPLE note,SAMPLE note,,not an email,yes
+Nico Whitfield,30,31,32,20,25,30,90.5,350,3.5,SAMPLE focus one,3,SAMPLE focus two,,,,,SAMPLE note,SAMPLE note,,other@example.com,yes
+Nico Whitfield,30,31,32,20,25,30,90.5,350,3-4,SAMPLE focus one,3,SAMPLE focus two,,,,,SAMPLE note,SAMPLE note,,other@example.com,yes
+Nico Whitfield,30,31,32,20,25,30,90.5,350,four,SAMPLE focus one,3,SAMPLE focus two,,,,,SAMPLE note,SAMPLE note,,other@example.com,yes
+Nico Whitfield,30,31,32,20,25,30,90.5,350,4,xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx,3,,,,,,SAMPLE note,SAMPLE note,,other@example.com,yes
+Nico Whitfield,30,31,32,20,25,30,90.5,350,4,SAMPLE focus one,3,SAMPLE focus two,,,,,yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy,SAMPLE note,,other@example.com,yes
+Nico Whitfield,30,31,32,20,25,30,90.5,350,4,SAMPLEbell,3,,,,,,SAMPLE note,SAMPLE note,,other@example.com,yes
+Nico Whitfield,30,31,32,20,25,30,0,350,4,SAMPLE focus one,3,SAMPLE focus two,,,,,SAMPLE note,SAMPLE note,,other@example.com,yes
+Nico Whitfield,30,31,32,20,25,30,n/a,350,4,SAMPLE focus one,3,SAMPLE focus two,,,,,SAMPLE note,SAMPLE note,,other@example.com,yes
+Nico Whitfield,30,31,32,20,25,30,90.5,350 pts,4,SAMPLE focus one,3,SAMPLE focus two,,,,,SAMPLE note,SAMPLE note,,other@example.com,yes
 Nico Whitfield,30,31,32,20,25,30,,,,,,,,,,,,,,other@example.com,yes
-,30,31,32,20,25,30,90.5,350,4,SAMPLE focus one,3,SAMPLE focus two,5,,2,SAMPLE focus four,SAMPLE note,SAMPLE note,,dana@email.com,yes
-Jordan Whitfield,30,31,32,20,25,30,90.5,350,4,SAMPLE focus one,3,SAMPLE focus two,5,,2,SAMPLE focus four,SAMPLE note,SAMPLE note,,dana@email.com,no
-Ellis Moore,30,31,32,20,25,30,90.5,350,4,SAMPLE focus one,3,SAMPLE focus two,5,,2,SAMPLE focus four,SAMPLE note,SAMPLE note,,ren.moore@example.com,yes
-Ivy Lund,30,31,32,20,25,30,90.5,350,4,SAMPLE focus one,3,SAMPLE focus two,5,,2,SAMPLE focus four,SAMPLE note,SAMPLE note,,kai.lund@example.com,yes
-Wren Fox,30,31,32,20,25,30,90.5,350,4,SAMPLE focus one,3,SAMPLE focus two,5,,2,SAMPLE focus four,SAMPLE note,SAMPLE note,,ren.moore@example.com,yes
-Tate Quinn Moore,30,31,32,20,25,30,90.5,350,4,SAMPLE focus one,3,SAMPLE focus two,5,,2,SAMPLE focus four,SAMPLE note,SAMPLE note,,ren.moore@example.com,yes
-Pia Vega,30,31,32,20,25,30,90.5,350,4,SAMPLE focus one,3,SAMPLE focus two,5,,2,SAMPLE focus four,SAMPLE note,SAMPLE note,,ren.moore@example.com,yes
-Kit,30,31,32,20,25,30,90.5,350,4,SAMPLE focus one,3,SAMPLE focus two,5,,2,SAMPLE focus four,SAMPLE note,SAMPLE note,,ren.moore@example.com,yes
-Wren Moore,30,31,32,20,25,30,90.5,350,4,SAMPLE focus one,3,SAMPLE focus two,5,,2,SAMPLE focus four,SAMPLE note,SAMPLE note,,wren.moore@example.com,yes
-Rae Moore,30,31,32,20,25,30,90.5,350,4,SAMPLE focus one,3,SAMPLE focus two,5,,2,SAMPLE focus four,SAMPLE note,SAMPLE note,,ren.moore@example.com,yes
-Max Jr,30,31,32,20,25,30,90.5,350,4,SAMPLE focus one,3,SAMPLE focus two,5,,2,SAMPLE focus four,SAMPLE note,SAMPLE note,,ren.moore@example.com,yes
-Reese Q.,30,31,32,20,25,30,90.5,350,4,SAMPLE focus one,3,SAMPLE focus two,5,,2,SAMPLE focus four,SAMPLE note,SAMPLE note,,dana@email.com,yes
+,30,31,32,20,25,30,90.5,350,4,SAMPLE focus one,3,SAMPLE focus two,,,,,SAMPLE note,SAMPLE note,,dana@email.com,yes
+Jordan Whitfield,30,31,32,20,25,30,90.5,350,4,SAMPLE focus one,3,SAMPLE focus two,,,,,SAMPLE note,SAMPLE note,,dana@email.com,no
+Ellis Moore,30,31,32,20,25,30,90.5,350,4,SAMPLE focus one,3,SAMPLE focus two,,,,,SAMPLE note,SAMPLE note,,ren.moore@example.com,yes
+Ivy Lund,30,31,32,20,25,30,90.5,350,4,SAMPLE focus one,3,SAMPLE focus two,,,,,SAMPLE note,SAMPLE note,,kai.lund@example.com,yes
+Wren Fox,30,31,32,20,25,30,90.5,350,4,SAMPLE focus one,3,SAMPLE focus two,,,,,SAMPLE note,SAMPLE note,,ren.moore@example.com,yes
+Tate Quinn Moore,30,31,32,20,25,30,90.5,350,4,SAMPLE focus one,3,SAMPLE focus two,,,,,SAMPLE note,SAMPLE note,,ren.moore@example.com,yes
+Pia Vega,30,31,32,20,25,30,90.5,350,4,SAMPLE focus one,3,SAMPLE focus two,,,,,SAMPLE note,SAMPLE note,,ren.moore@example.com,yes
+Kit,30,31,32,20,25,30,90.5,350,4,SAMPLE focus one,3,SAMPLE focus two,,,,,SAMPLE note,SAMPLE note,,ren.moore@example.com,yes
+Wren Moore,30,31,32,20,25,30,90.5,350,4,SAMPLE focus one,3,SAMPLE focus two,,,,,SAMPLE note,SAMPLE note,,wren.moore@example.com,yes
+Rae Moore,30,31,32,20,25,30,90.5,350,4,SAMPLE focus one,3,SAMPLE focus two,,,,,SAMPLE note,SAMPLE note,,ren.moore@example.com,yes
+Max Jr,30,31,32,20,25,30,90.5,350,4,SAMPLE focus one,3,SAMPLE focus two,,,,,SAMPLE note,SAMPLE note,,ren.moore@example.com,yes
+Reese Q.,30,31,32,20,25,30,90.5,350,4,SAMPLE focus one,3,SAMPLE focus two,,,,,SAMPLE note,SAMPLE note,,dana@email.com,yes
 
 ,,,

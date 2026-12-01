@@ -13,10 +13,12 @@
  */
 
 import { visible } from './intake-csv.mjs';
+import { CTRL_NOTE, len } from './intake-text.mjs';
 import { confirmWords, familySurname, lookupRow, nameAdvice, nameGrade, wordsOf } from './intake-match.mjs';
 
 export { comparableWords, confirmCode, confirmWords, familySurname, lookupRow, nameAdvice, nameGrade, parseConfirmFile, pickAthlete, surnameOfName, qualifyAccount, resolveFamily, usersForEmail, wordsOf } from './intake-match.mjs';
 
+export { TEXT_LIMITS, decideText, formatText, validateText } from './intake-text.mjs';
 export { decodeUtf8, parseCsv, checkCells, visible } from './intake-csv.mjs';
 export const noteColumns = (index) => ['notes.enjoyed', 'notes.swing', 'notes.coach'].map((k) => index[k]);
 /** Pure: refuses the whole file when a row the reader padded (it had fewer cells than the header) reads as ready. @param {object[]} rows from readRows */
@@ -27,6 +29,13 @@ export function checkPadded(rows) {
 
 export const REPORT_ID = '2026-27-intake';
 export const AREAS = ['a1', 'a2', 'a3', 'a4'];
+/**
+ * Areas the report leaves unrated at intake: Warrior and Artist are end-of-year metrics, so a rating or focus typed into
+ * their cells is refused. Pins (change one, change both): the same list is END_OF_YEAR_AREAS in the portal's
+ * frontend/src/portal/data/seasonReport.js (a test compares the two). Areas are matched to the text file's areas by
+ * position: Scientist, Engineer, Warrior, Artist.
+ */
+export const END_OF_YEAR_AREAS = ['a3', 'a4'];
 
 /** Every limit in one place: each is a one-line change. */
 export const LIMITS = {
@@ -36,8 +45,6 @@ export const LIMITS = {
   powerMin: 1, powerMax: 9999, // above 0: a power score of 0 is refused, like a speed of 0
 };
 
-/** The text document's limits (reportTexts/{reportId}). */
-export const TEXT_LIMITS = { title: 80, intro: 1500, areaTitle: 60, areaBody: 2000, linkLabel: 80, scale: 800, numbers: 800, closing: 2000 };
 
 const AREA_NAMES = ['Scientist', 'Engineer', 'Warrior', 'Artist'];
 
@@ -67,7 +74,6 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const READY_WORDS = new Set(['yes', 'y', 'true', 'x']);
 // Control characters (C0, DEL, C1), the line and paragraph separators, the direction marks, overrides and isolates. A note may hold tabs; no other cell may. (The sheet's cells never hold a line break: checkCells refuses the file first. CTRL_NOTE also checks the text file of set-report-text, where a line break is fine.)
 const CTRL_ANY = /[\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069]/u;
-const CTRL_NOTE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u061C\u200E\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069]/u;
 const HAS_EMAIL = /[^\s@]+@[^\s@]+\.[^\s@]+/u;
 /** Checked before the rows are read one by one. */
 export const FILE_LIMITS = { maxRows: 2000, maxBytes: 5 * 1024 * 1024 };
@@ -79,7 +85,6 @@ export const sizeProblem = ({ bytes, records }) => {
 };
 
 export const normHeading = (s) => String(s ?? '').replace(/[\s ]+/g, ' ').trim().toLowerCase();
-const len = (s) => [...s].length;
 
 /** Matches the header row to COLUMNS. @return {{error?: string, index?: object, ignored: string[], unknown: string[]}} */
 export function matchHeaders(header) {
@@ -159,8 +164,11 @@ export function readRows(records, index) {
       if (!EMAIL_RE.test(email)) errors.push('the parent email is not an email');
       const ratings = {}; const focus = {};
       AREAS.forEach((a, n) => {
-        ratings[a] = parseRating(get(`rating.${a}`), `${AREA_NAMES[n]} rating`, errors);
-        focus[a] = parseText(get(`focus.${a}`), LIMITS.focusMax, `${AREA_NAMES[n]} focus`, errors);
+        const eoy = END_OF_YEAR_AREAS.includes(a); // never stored: a filled cell is refused by name, whatever it holds
+        for (const [kind, store] of [['rating', ratings], ['focus', focus]]) {
+          if (eoy && get(`${kind}.${a}`).trim() !== '') errors.push(`${AREA_NAMES[n]} ${kind} is an end-of-year metric; leave it blank`);
+          store[a] = eoy ? null : kind === 'rating' ? parseRating(get(`rating.${a}`), `${AREA_NAMES[n]} rating`, errors) : parseText(get(`focus.${a}`), LIMITS.focusMax, `${AREA_NAMES[n]} focus`, errors);
+        }
       });
       const notes = {
         enjoyed: parseText(get('notes.enjoyed'), LIMITS.noteMax, 'What We Enjoyed', errors),
@@ -389,71 +397,6 @@ export function buildReportWrites(accepted, { docName, fsFields, updateTimes }) 
       },
     };
   });
-}
-
-// ---- the fixed text (scripts/set-report-text.mjs) -------------------------
-
-const TEXT_KEYS = ['title', 'intro', 'areas', 'scale', 'numbers', 'closing'];
-const AREA_KEYS = ['title', 'body', 'linkLabel', 'linkUrl'];
-
-/** Pure: validates the text file's content. @return {{errors: string[], text?: object}} */
-export function validateText(obj) {
-  const errors = [];
-  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return { errors: ['The file must hold one JSON object.'] };
-  for (const k of Object.keys(obj)) if (!TEXT_KEYS.includes(k)) errors.push(`Unknown field "${k}" (approval is a separate step: --approve).`);
-  const str = (v, max, label, { optional = false } = {}) => {
-    if (v == null || v === '') { if (!optional) errors.push(`${label} is required.`); return null; }
-    if (typeof v !== 'string') { errors.push(`${label} must be text.`); return null; }
-    if (len(v) > max) errors.push(`${label} is ${len(v)} characters; the limit is ${max}.`);
-    if (CTRL_NOTE.test(v)) errors.push(`${label} holds a control character.`);
-    return v;
-  };
-  const text = {
-    title: str(obj.title, TEXT_LIMITS.title, 'title'), intro: str(obj.intro, TEXT_LIMITS.intro, 'intro', { optional: true }),
-    scale: str(obj.scale, TEXT_LIMITS.scale, 'scale'), numbers: str(obj.numbers, TEXT_LIMITS.numbers, 'numbers', { optional: true }),
-    closing: str(obj.closing, TEXT_LIMITS.closing, 'closing', { optional: true }), areas: [],
-  };
-  if (!Array.isArray(obj.areas) || obj.areas.length !== 4) errors.push('areas must be a list of exactly four.');
-  else {
-    obj.areas.forEach((a, i) => {
-      const at = `area ${i + 1}`;
-      if (!a || typeof a !== 'object') { errors.push(`${at} must be an object.`); return; }
-      for (const k of Object.keys(a)) if (!AREA_KEYS.includes(k)) errors.push(`${at}: unknown field "${k}".`);
-      const url = str(a.linkUrl, 2000, `${at} linkUrl`, { optional: true });
-      const label = str(a.linkLabel, TEXT_LIMITS.linkLabel, `${at} linkLabel`, { optional: true });
-      if (url && !/^https:\/\/[^\s]+$/.test(url)) errors.push(`${at} linkUrl must start with https:// and hold no spaces.`);
-      if (!!url !== !!label) errors.push(`${at}: give both linkLabel and linkUrl, or neither.`);
-      text.areas.push({ title: str(a.title, TEXT_LIMITS.areaTitle, `${at} title`), body: str(a.body, TEXT_LIMITS.areaBody, `${at} body`), linkLabel: label, linkUrl: url });
-    });
-  }
-  return errors.length ? { errors } : { errors, text };
-}
-
-/** Pure: the text as a reader sees it, block by block. */
-export function formatText(t) {
-  const out = [`TITLE\n${t.title}`];
-  if (t.intro) out.push(`OPENING\n${t.intro}`);
-  (t.areas ?? []).forEach((a, i) => out.push(`AREA ${i + 1}: ${a.title}\n${a.body}${a.linkUrl ? `\nLink: ${a.linkLabel} -> ${a.linkUrl}` : ''}`));
-  out.push(`RATING SCALE\n${t.scale}`);
-  if (t.numbers) out.push(`NOTE ON THE TWO NUMBERS\n${t.numbers}`);
-  if (t.closing) out.push(`CLOSING\n${t.closing}`);
-  return out.join('\n\n');
-}
-
-/** Pure: what set-report-text does: mode 'write' (a file) or 'approve' (no file) -> {action: 'write'|'approve'|'refuse'|'none', approved?, message}. */
-export function decideText({ mode, stored, replaceApproved = false }) {
-  if (mode === 'approve') {
-    if (!stored) return { action: 'refuse', message: 'No text is stored yet. Load one with --file first.' };
-    if (stored.approved === true) return { action: 'none', message: 'The stored text is already approved; nothing to do.' };
-    return { action: 'approve', approved: true, message: 'Would mark the stored text approved. From then on a report can be released and families read this wording.' };
-  }
-  if (stored?.approved === true && !replaceApproved) {
-    return { action: 'refuse', message: 'The stored text is already approved, so families with a released report see it. Nothing was written. To replace it, run again with --replace-approved.' };
-  }
-  if (stored?.approved === true) {
-    return { action: 'write', approved: true, message: 'Would replace the approved text and keep it approved: families with a released report see the new wording at once.' };
-  }
-  return { action: 'write', approved: false, message: `Would ${stored ? 'replace the unapproved' : 'store a new'} text, not approved. Check it, then run with --approve.` };
 }
 
 // ---- the command lines -----------------------------------------------------

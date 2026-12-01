@@ -82,7 +82,7 @@ test('a quote typed in one row and closed in the next (one family, two families)
 
 test('a sheet with 14 more columns, the first row\'s email blank, is refused whole', () => {
   const header = [...HEADER.slice(0, -1), ...Array.from({ length: 14 }, (_, i) => `Extra ${i + 1}`), 'Ready'];
-  const a = rowFor(header, { Name: 'Nico Whitfield', Ready: 'yes', 'Scientist (1-5)': '1', 'Engineer (1-5)': '3', 'Warrior (1-5)': '5', 'Artist (1-5)': '2', 'What We Enjoyed': '"MADEUP A enjoyed' });
+  const a = rowFor(header, { Name: 'Nico Whitfield', Ready: 'yes', 'Scientist (1-5)': '1', 'Engineer (1-5)': '3', 'What We Enjoyed': '"MADEUP A enjoyed' });
   const b = rowFor(header, { Name: 'Sky Othername', 'Parent Sign-in Email': 'parent-b@example.test', Ready: 'yes', 'What We Enjoyed': 'MADEUP B enjoyed grew 2"' });
   const text = raw(header, [a, b]);
   assert.match(refusal(text), /^a cell must be one line\. Row 2 /);

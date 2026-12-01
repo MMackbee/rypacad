@@ -83,8 +83,8 @@ test('a wide sheet, a sheet with its notes on the left, and the closing row cut 
   }
   const email = ['Name', 'Parent Sign-in Email', ...HEADER.filter((h) => !['Name', 'Parent Sign-in Email', 'Ready'].includes(h)), 'Ready'];
   const ea = rowFor(email, { Name: 'Nico Whitfield', 'Parent Sign-in Email': 'dana@email.com', 'Coach Notes': '"MADEUP A note starts here', Ready: 'yes' });
-  const eb = rowFor(email, { Name: 'Sky Othername', Ready: 'yes', 'Scientist (1-5)': '5', 'Artist Focus': 'MADEUP ends here"' });
-  for (let length = email.indexOf('Artist Focus') + 1; length <= email.length; length++) {
+  const eb = rowFor(email, { Name: 'Sky Othername', Ready: 'yes', 'Scientist (1-5)': '5', 'Engineer Focus': 'MADEUP ends here"' });
+  for (let length = email.indexOf('Engineer Focus') + 1; length <= email.length; length++) {
     assert.match(refusal(raw(email, [ea, eb.slice(0, length)])), ONE_LINE, `closing row of ${length} cells`);
   }
 });

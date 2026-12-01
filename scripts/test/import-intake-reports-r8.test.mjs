@@ -52,7 +52,7 @@ const READY_LAST = /^The "Ready" column must be the last column of the sheet\. M
 const REVIEW_HEADER = ['Ready', 'Name', 'Parent Sign-in Email', ...HEADER.filter((h) => !['Ready', 'Name', 'Parent Sign-in Email'].includes(h)), 'Written by'];
 const reviewRows = () => {
   const a = rowFor(REVIEW_HEADER, { Ready: 'yes', Name: 'Nico Whitfield', 'Parent Sign-in Email': 'dana@email.com', 'Coach Notes': '"MADEUP A note starts here' });
-  const b = rowFor(REVIEW_HEADER, { Ready: 'yes', Name: 'Sky Othername', 'Scientist (1-5)': '5', 'Scientist Focus': 'MADEUP private focus', 'Artist Focus': 'MADEUP ends here"' }).slice(0, 19);
+  const b = rowFor(REVIEW_HEADER, { Ready: 'yes', Name: 'Sky Othername', 'Scientist (1-5)': '5', 'Scientist Focus': 'MADEUP private focus', 'Engineer Focus': 'MADEUP ends here"' }).slice(0, 15);
   return [a, b];
 };
 

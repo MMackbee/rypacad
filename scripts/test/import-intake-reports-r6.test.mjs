@@ -20,7 +20,7 @@ const HEADER = parseCsv(fs.readFileSync(FIXTURE, 'utf8'))[0];
 const quote = (v) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
 const rowOf = (vals) => HEADER.map((h) => vals[h] ?? '');
 const goodRow = (name, email, extra = {}) => rowOf({
-  Name: name, 'Parent Sign-in Email': email, Ready: 'yes', 'Scientist (1-5)': '4', 'Engineer (1-5)': '3', 'Warrior (1-5)': '5', 'Artist (1-5)': '2',
+  Name: name, 'Parent Sign-in Email': email, Ready: 'yes', 'Scientist (1-5)': '4', 'Engineer (1-5)': '3',
   'What We Enjoyed': 'MADEUP enjoyed', ...extra,
 });
 const csv = (rows, header = HEADER) => [header, ...rows].map((r) => r.map(quote).join(',')).join('\n');
@@ -38,7 +38,7 @@ test('an email address in a focus line, a note or the writer refuses that row, n
   const header = [...HEADER, 'Written by'];
   const run = (extra, writer = '') => rowsOfText(csv([[...goodRow('Sage Parker', 'a@example.com', extra), writer]], header), header)[0].errors.join(';');
   assert.match(run({ 'Scientist Focus': 'ask dana@email.com' }), /Scientist focus holds an email address/);
-  assert.match(run({ 'Artist Focus': 'x@y.co' }), /Artist focus holds an email address/);
+  assert.match(run({ 'Engineer Focus': 'x@y.co' }), /Engineer focus holds an email address/);
   assert.match(run({ 'What We Enjoyed': 'mail me at a.b@c.org today' }), /What We Enjoyed holds an email address/);
   assert.match(run({ 'Parallax & Swing Comment': 'x\nsam@example.com\ny' }), /Parallax & Swing Comment holds an email address/);
   assert.match(run({ 'Coach Notes': 'here,parent@example.test,yes' }), /Coach Notes holds an email address/);
