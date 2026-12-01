@@ -47,13 +47,27 @@ test('stand-in text: every fixed block begins STAND-IN TEXT:, four areas, never 
   expect(textUsable(STAND_IN_TEXT)).toBe(false);
 });
 
-test('textUsable: approved true and a shape, nothing else', () => {
-  const t = { title: 'x', areas: [], approved: true };
+test('textUsable: approved true and a complete shape, nothing else', () => {
+  const area = (n) => ({ title: `T${n}`, body: `B${n}`, linkLabel: null, linkUrl: null });
+  const t = { title: 'x', areas: [1, 2, 3, 4].map(area), approved: true };
   expect(textUsable(t)).toBe(true);
   expect(textUsable({ ...t, approved: false })).toBe(false);
   expect(textUsable({ ...t, approved: 'true' })).toBe(false);
   expect(textUsable(null)).toBe(false);
   expect(textUsable({ ...t, areas: undefined })).toBe(false);
+  expect(textUsable({ ...t, areas: [] })).toBe(false);
+});
+
+test('textUsable: exactly four areas, each with a title and a body that are strings', () => {
+  const area = (n) => ({ title: `T${n}`, body: `B${n}` });
+  const t = { title: 'x', approved: true };
+  expect(textUsable({ ...t, areas: [1, 2, 3].map(area) })).toBe(false); // three
+  expect(textUsable({ ...t, areas: [1, 2, 3, 4, 5].map(area) })).toBe(false); // five
+  expect(textUsable({ ...t, areas: [area(1), area(2), area(3), { title: 'T4' }] })).toBe(false); // no body
+  expect(textUsable({ ...t, areas: [area(1), area(2), area(3), { body: 'B4' }] })).toBe(false); // no title
+  expect(textUsable({ ...t, areas: [area(1), area(2), area(3), { title: 'T4', body: 4 }] })).toBe(false); // body not text
+  expect(textUsable({ ...t, areas: [area(1), area(2), area(3), null] })).toBe(false); // an empty slot
+  expect(textUsable({ ...t, areas: [1, 2, 3, 4].map(area) })).toBe(true);
 });
 
 test('summaryRows: area title, rating in words, focus or null, in the sheet order', () => {

@@ -119,6 +119,21 @@ test('a family with no approved text sees one neutral line: no report content, n
   }
 });
 
+test('a stored text with the wrong shape is "not usable", never an error: three areas, five, an area with no body', async () => {
+  const shapes = [TEXT.areas.slice(0, 3), [...TEXT.areas, TEXT.areas[0]], [...TEXT.areas.slice(0, 3), { title: 'SAMPLE TEXT: Area 4' }]];
+  for (const areas of shapes) {
+    mockState.value = view({ text: { ...TEXT, areas } });
+    const family = await mount();
+    expect(family.text().replace(/^9:41/, '')).toBe('‹ BackThis report is being prepared. Please check back soon.');
+    await family.unmount();
+    mockState.value = view({ text: { ...TEXT, areas }, viewer: { uid: 'o', role: 'ops' }, staff: true });
+    const staff = await mount();
+    expect(staff.text()).toContain('STAND-IN TEXT: area 4');
+    expect(staff.text()).toContain("The academy's text is not loaded or not approved.");
+    await staff.unmount();
+  }
+});
+
 test('loading and a failed load use the existing notices; Try again is wired', async () => {
   mockState.value = { data: null, loading: true, error: null };
   const a = await mount();

@@ -71,8 +71,10 @@ export const STAND_IN_TEXT = {
 
 /** A report is something to show: the stored document has a status. */
 export const isReport = (r) => Boolean(r) && (r.status === STATUS.hidden || r.status === STATUS.released);
-/** The text a family may see: stored and approved, nothing else. */
-export const textUsable = (t) => Boolean(t) && t.approved === true && typeof t.title === 'string' && Array.isArray(t.areas);
+/** The text a family may see: stored, approved and complete (exactly four areas, each with a title and a body); anything else is "not usable". */
+export const textUsable = (t) => Boolean(t) && t.approved === true && typeof t.title === 'string'
+  && Array.isArray(t.areas) && t.areas.length === AREA_KEYS.length
+  && t.areas.every((a) => Boolean(a) && typeof a.title === 'string' && typeof a.body === 'string');
 
 /** Plain text into paragraphs: a blank line starts a new one; lines inside one stay (rendered with pre-line). */
 export function paragraphs(text) {
