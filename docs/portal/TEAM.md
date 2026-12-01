@@ -3836,14 +3836,17 @@ cannot be released; with no usable text at all they see marked stand-in text.
   with role `parent` and a household, or an adult who signed up for themselves
   (role `athlete`, and the household of that login's own athlete was created by
   that login: the rules' `srFamilyOk`). A child's own login or a staff account
-  with the same email is not used; with no qualifying account the row is refused
-  ("no parent account for <email>"), and an adult resolves only to their own
+  with the same email is not used. The `users` documents are found by an exact match
+  on the stored email, asked twice (as typed on the sheet, trimmed, and lower-cased; an
+  account found by both counts once). With no qualifying account the row is refused
+  ("no parent account has the sign-in email <email> (the match is exact: check it
+  against the family's page in Admin)"), and an adult resolves only to their own
   athlete. The plan prints the whole `Name` cell beside the athlete found. The
   `Name` cell is graded by one function (`nameGrade`, `scripts/lib/intake-match.mjs`):
-  verified (two or more words and the last word is the athlete's last name; written
-  as before), held (the first name matches exactly one athlete but the surname
-  cannot be verified: a one-word cell, a first name and an initial whether or not
-  the initial agrees, or a record with no surname) or refused (a surname that is
+  verified (two or more words and the last word is the athlete's last name, a word of
+  two or more letters; written as before), held (the first name matches exactly one
+  athlete but the surname cannot be verified: a one-word cell, a one-letter last word
+  on either side whether or not the two agree, or a record with no surname) or refused (a surname that is
   not the athlete's). A held row is not written, with or without `--yes`; the plan
   lists it under "Held for your confirmation" with the athlete's full name, the
   family's name, why it is held and the athlete's id, and prints the words to add
