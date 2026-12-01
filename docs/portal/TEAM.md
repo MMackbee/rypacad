@@ -3787,7 +3787,11 @@ second; nothing may assume one per athlete).
 | `releasedRev` | timestamp | null while hidden; on release, the `importedAt` the owner was shown (the rules require it to equal the stored one) |
 
 The four areas are `a1` to `a4` in the order of the sheet's columns
-(Scientist, Engineer, Warrior, Artist); their titles are in the text document.
+(Scientist, Engineer, Warrior, Artist); their titles are in the text document, matched to the areas by position.
+Warrior and Artist (`a3`, `a4`) are end-of-year metrics (owner, 2026-12-01): the import refuses a rating or focus
+typed into their four cells ("Warrior rating is an end-of-year metric; leave it blank"; the four columns stay in the
+sheet's header), and the page and the Summary show "End-of-year metric" in place of a rating and no focus line,
+whatever a stored report holds; their text and links stay.
 Who: the import script writes it with admin rights (content, always `hidden`).
 Staff (coach, mental, ops, owner, any specialist) read any report. A family
 reads a report only once `released`: a parent of the athlete's household, or
@@ -3822,9 +3826,11 @@ Rules: the `seasonReports` block under `athletes`; probe:
 
 The academy's fixed wording: `title` (80), `intro` (optional, 1500), `areas`
 (exactly four of `title` 60, `body` 2000, optional `linkLabel` 80 and
-`linkUrl`, which must start with `https://`), `scale` (800), `numbers`
-(optional, 800), `closing` (optional, 2000), `approved` (bool), `updatedAt`.
-Plain text; a blank line starts a paragraph. Staff (coach, mental, ops, owner,
+`linkUrl`, which must start with `https://`), `scale` (800), `numbersTitle`
+(optional, 80: the heading of the note on the two numbers), `numbers` (optional,
+1500), `closing` (optional, 2000), `approved` (bool), `updatedAt`.
+Plain text; a blank line starts a paragraph. In the numbers note alone, a
+paragraph that begins with `**phrase**` shows the phrase in bold. Staff (coach, mental, ops, owner,
 any specialist) read it always; any other signed-in account with a `users`
 document reads it only once `approved` is true, so a family cannot read the
 wording before the owner has approved it. Nobody writes it from a browser. On a
@@ -3990,3 +3996,6 @@ comes after that look.
 - `REPORT_EMAIL_GROUPING` and the `reportReady` copy, both in `functions/portal/report-ready.js`.
 - `REPORT_ID` in `scripts/lib/intake-report.mjs`, `data/seasonReport.js` and
   the rules' release check on `reportTexts/{reportId}`.
+- `END_OF_YEAR_AREAS` (`['a3', 'a4']`, Warrior and Artist) in `scripts/lib/intake-report.mjs`
+  and in `data/seasonReport.js`; a scripts test reads the second file and fails if the two differ.
+  Areas stay matched to the text file's areas by position.

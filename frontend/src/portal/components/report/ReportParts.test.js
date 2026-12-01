@@ -119,3 +119,84 @@ test('round 5, fix 8: in the summary the area title keeps the stronger weight; t
   const ratio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
   expect(ratio(color.primary, color.bg)).toBeGreaterThanOrEqual(4.5);
 });
+
+// ---- round 19: Warrior and Artist are end-of-year metrics (owner's ruling, 2026-12-01) ------------------------------------------
+
+const EOY_AREA = { title: 'SAMPLE TEXT: Area', body: 'SAMPLE TEXT: body', linkLabel: 'SAMPLE TEXT: link', linkUrl: 'https://example.com/x' };
+
+test('round 19: an end-of-year AreaCard shows its title, "End-of-year metric", then its text and link; no rating mark, no "Not rated", no focus, even when both are stored', async () => {
+  const r = await mount(<AreaCard area={EOY_AREA} rating={5} focus="Stored focus words" focusLabel="Focus" endOfYear />);
+  const t = r.text();
+  expect(r.container.querySelector('h2').textContent).toBe('SAMPLE TEXT: Area');
+  expect(t.indexOf('SAMPLE TEXT: Area')).toBeLessThan(t.indexOf('End-of-year metric'));
+  expect(t.indexOf('End-of-year metric')).toBeLessThan(t.indexOf('SAMPLE TEXT: body'));
+  expect(t).toContain('SAMPLE TEXT: link');
+  for (const gone of ['of 5', 'Not rated', 'Stored focus words', 'Focus:']) expect(t).not.toContain(gone);
+  expect(r.container.querySelectorAll('[aria-hidden="true"]')).toHaveLength(0);
+  await r.unmount();
+  // The same card without the flag still rates and shows its focus (Scientist and Engineer are unchanged).
+  const normal = await mount(<AreaCard area={EOY_AREA} rating={5} focus="Stored focus words" focusLabel="Focus" />);
+  expect(normal.text()).toContain('5 of 5');
+  expect(normal.text()).toContain('Focus: Stored focus words');
+  expect(normal.text()).not.toContain('End-of-year metric');
+  await normal.unmount();
+});
+
+test('round 19: an end-of-year AreaCard is muted with the existing tokens (quieter surface and border, secondary title), keeps its text size and its link as it was, and uses no opacity', async () => {
+  const r = await mount(<AreaCard area={EOY_AREA} rating={null} focus={null} focusLabel="Focus" endOfYear />);
+  const normal = await mount(<AreaCard area={EOY_AREA} rating={3} focus={null} focusLabel="Focus" />);
+  const cardOf = (c) => c.querySelector('h2').closest('section').parentElement;
+  expect(cardOf(r.container).style.background).toBe('rgb(20, 20, 20)'); // color.dimmed
+  expect(cardOf(r.container).style.border).toBe('1px solid #2a2a2a'); // color.rule
+  expect(cardOf(normal.container).style.background).not.toBe(cardOf(r.container).style.background);
+  expect(r.container.querySelector('h2').style.color).toBe('rgb(204, 204, 204)'); // color.textSecondary
+  expect(normal.container.querySelector('h2').style.color).toBe('rgb(255, 255, 255)');
+  const body = (c) => [...c.querySelectorAll('p')].find((p) => p.textContent === 'SAMPLE TEXT: body');
+  expect(body(r.container).style.cssText).toBe(body(normal.container).style.cssText); // the same size and colour as today
+  const link = (c) => c.querySelector('a');
+  expect(link(r.container).style.cssText).toBe(link(normal.container).style.cssText); // colour, 44 px height, weight
+  expect(link(r.container).style.minHeight).toBe('44px');
+  expect(link(r.container).getAttribute('target')).toBe('_blank');
+  expect(link(r.container).getAttribute('rel')).toBe('noopener noreferrer');
+  expect(r.container.innerHTML).not.toMatch(/opacity|transition|animation/);
+  await r.unmount();
+  await normal.unmount();
+});
+
+test('round 19: an end-of-year summary row shows the title and "End-of-year metric" in the secondary colour; the other rows are as before', async () => {
+  const rows = [
+    { key: 'a1', title: 'T1', rating: '4 of 5', focus: 'Sample focus' },
+    { key: 'a3', title: 'T3', rating: 'End-of-year metric', focus: null, endOfYear: true },
+    { key: 'a4', title: 'T4', rating: 'End-of-year metric', focus: 'Stored focus words', endOfYear: true },
+  ];
+  const r = await mount(<SummaryList rows={rows} />);
+  const items = [...r.container.querySelectorAll('li')];
+  expect(items.map((li) => li.textContent)).toEqual(['T14 of 5Focus: Sample focus', 'T3End-of-year metric', 'T4End-of-year metric']);
+  const label = (li) => li.querySelectorAll('div')[1];
+  expect(label(items[0]).style.color).toBe('rgb(0, 175, 81)');
+  expect(label(items[1]).style.color).toBe('rgb(204, 204, 204)');
+  expect(items[1].style.cssText).toBe(items[0].style.cssText);
+  await r.unmount();
+});
+
+test('round 19: Paragraphs with leadIns renders a leading **phrase** as a React <strong>; a stray ** and anything else stays as written, and no HTML is built', async () => {
+  const text = '**First number** is this.\n\nA paragraph with ** a stray pair ** inside.\n\n** not a lead-in\n\n**Second** goes here <b>x</b>\n\nEnds with **';
+  const r = await mount(<Paragraphs text={text} leadIns />);
+  expect([...r.container.querySelectorAll('p')].map((p) => p.textContent)).toEqual([
+    'First number is this.', 'A paragraph with ** a stray pair ** inside.', '** not a lead-in', 'Second goes here <b>x</b>', 'Ends with **']);
+  expect([...r.container.querySelectorAll('strong')].map((s) => s.textContent)).toEqual(['First number', 'Second']);
+  expect(r.container.querySelector('b')).toBeNull();
+  await r.unmount();
+  // Without the flag nothing is read as a lead-in.
+  const plain = await mount(<Paragraphs text="**First number** is this." />);
+  expect(plain.container.querySelector('strong')).toBeNull();
+  expect(plain.text()).toBe('**First number** is this.');
+  await plain.unmount();
+});
+
+test('round 19: Section with no title draws no heading', async () => {
+  const r = await mount(<Section><span>child</span></Section>);
+  expect(r.container.querySelector('h2')).toBeNull();
+  expect(r.text()).toBe('child');
+  await r.unmount();
+});

@@ -19,6 +19,7 @@ export const SEED_REPORT_TEXT = {
     linkUrl: n === 1 ? 'https://example.com/sample' : null,
   })),
   scale: `${S} how to read the five steps.`,
+  numbersTitle: `${S} heading for the note on the two numbers`,
   numbers: `${S} a note on the two numbers.`,
   closing: `${S} closing paragraph.`,
   approved: true,
@@ -26,8 +27,9 @@ export const SEED_REPORT_TEXT = {
 
 const content = (n) => ({
   reportId: REPORT_ID,
-  ratings: { a1: 4, a2: 3, a3: n === 2 ? null : 5, a4: 2 },
-  focus: { a1: 'Sample focus line', a2: null, a3: 'Sample focus line', a4: null },
+  // Warrior and Artist (a3, a4) are end-of-year metrics: no rating and no focus at intake.
+  ratings: { a1: 4, a2: n === 2 ? null : 3, a3: null, a4: null },
+  focus: { a1: 'Sample focus line', a2: null, a3: null, a4: null },
   notes: { enjoyed: 'Sample note.\nA second line.', swing: 'Sample note.', coach: null },
   predictedSpeed: 88.5,
   powerScore: 312,

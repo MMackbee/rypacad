@@ -1,5 +1,5 @@
 import {
-  AREA_KEYS, CARD, CONTROL, FAMILY_HEADING, REASON, SUMMARY_FOCUS, ROSTER, STAND_IN_TEXT, STAFF_HIDDEN, dateLabel, isReport, linkAllowed, paragraphs, ratingWords, releaseReasons, reportPath,
+  AREA_KEYS, CARD, END_OF_YEAR_AREAS, LABEL, isEndOfYear, CONTROL, FAMILY_HEADING, REASON, SUMMARY_FOCUS, ROSTER, STAND_IN_TEXT, STAFF_HIDDEN, dateLabel, isReport, linkAllowed, paragraphs, ratingWords, releaseReasons, reportPath,
   revChanged, revKey, rosterLine, rosterReady, staffLine, summaryRows, textComplete, textUsable, STAFF_TEXT_UNAPPROVED,
 } from './seasonReport';
 
@@ -75,7 +75,23 @@ test('summaryRows: area title, rating in words, focus or null, in the sheet orde
   const text = { areas: [{ title: 'A' }, { title: 'B' }, { title: 'C' }, { title: 'D' }] };
   const rows = summaryRows({ ratings: { a1: 5, a2: null, a3: 1 }, focus: { a1: 'f1', a3: 'f3' } }, text);
   expect(rows.map((r) => r.key)).toEqual(AREA_KEYS);
-  expect(rows.map((r) => [r.title, r.rating, r.focus])).toEqual([['A', '5 of 5', 'f1'], ['B', 'Not rated', null], ['C', '1 of 5', 'f3'], ['D', 'Not rated', null]]);
+  expect(rows.map((r) => [r.title, r.rating, r.focus])).toEqual([['A', '5 of 5', 'f1'], ['B', 'Not rated', null], ['C', 'End-of-year metric', null], ['D', 'End-of-year metric', null]]);
+});
+
+test('round 19: areas 3 and 4 (Warrior, Artist) are the end-of-year areas, matched to the text by position; the label is "End-of-year metric"', () => {
+  expect(END_OF_YEAR_AREAS).toEqual(['a3', 'a4']);
+  expect(AREA_KEYS.map(isEndOfYear)).toEqual([false, false, true, true]);
+  expect(isEndOfYear('a9')).toBe(false);
+  expect(LABEL.endOfYear).toBe('End-of-year metric');
+});
+
+test('round 19: a summary row of an end-of-year area says so and carries no rating words and no focus, whatever is stored', () => {
+  const text = { areas: [{ title: 'A' }, { title: 'B' }, { title: 'C' }, { title: 'D' }] };
+  const rows = summaryRows({ ratings: { a1: 2, a2: 3, a3: 5, a4: 4 }, focus: { a1: 'f1', a2: 'f2', a3: 'f3', a4: 'f4' } }, text);
+  expect(rows.map((r) => !!r.endOfYear)).toEqual([false, false, true, true]);
+  expect(rows.slice(2).map((r) => [r.rating, r.focus])).toEqual([['End-of-year metric', null], ['End-of-year metric', null]]);
+  expect(JSON.stringify(rows.slice(2))).not.toMatch(/of 5|f3|f4/);
+  expect(rows.slice(0, 2).map((r) => [r.rating, r.focus])).toEqual([['2 of 5', 'f1'], ['3 of 5', 'f2']]);
 });
 
 test('staffLine and rosterLine: hidden, released with a date, waiting on the missing marks', () => {

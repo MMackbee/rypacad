@@ -9,7 +9,7 @@ import { REPORT_KEY, pullBackReport, readReport, recordRead, releaseReport, useS
 import { bump } from '../hooks/invalidate';
 import {
   AREA_KEYS, CONTROL, REPORT_ID, FAMILY_HEADING, FAMILY_NOT_AVAILABLE, FAMILY_PREPARING, LABEL, LOAD_ERROR, STAND_IN_TEXT, STATUS, STAFF_TEXT_MISSING, STAFF_TEXT_UNAPPROVED, isReport, staffLine,
-  revChanged, summaryRows, textComplete, textUsable,
+  isEndOfYear, revChanged, summaryRows, textComplete, textUsable,
 } from '../data/seasonReport';
 
 const col = { padding: '0 22px 28px', display: 'flex', flexDirection: 'column', gap: 18, minWidth: 0 };
@@ -137,17 +137,18 @@ function ReportBody({ data, notice, onRelease, onPullBack, onAsk }) {
       <Paragraphs text={text.intro} />
       <Section title={LABEL.enjoyed} text={n.enjoyed} />
       {AREA_KEYS.map((k, i) => (
-        <AreaCard key={k} area={text.areas[i]} rating={rating(k)} focus={report.focus?.[k]} focusLabel={LABEL.focus} />
+        <AreaCard key={k} area={text.areas[i]} endOfYear={isEndOfYear(k)} rating={isEndOfYear(k) ? null : rating(k)} focus={isEndOfYear(k) ? null : report.focus?.[k]} focusLabel={LABEL.focus} />
       ))}
       <Section title={LABEL.swing} text={n.swing} />
       {report.predictedSpeed != null || report.powerScore != null ? (
-        <section style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        // The note's own heading (the text's numbersTitle) when it has one; its leading **phrases** are bold.
+        <Section title={text.numbersTitle}>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14 }}>
             {report.predictedSpeed != null ? <NumberTile label={LABEL.speed} value={report.predictedSpeed} unit={LABEL.mph} /> : null}
             {report.powerScore != null ? <NumberTile label={LABEL.power} value={report.powerScore} /> : null}
           </div>
-          <Paragraphs text={text.numbers} />
-        </section>
+          <Paragraphs text={text.numbers} leadIns />
+        </Section>
       ) : null}
       <Section title={LABEL.coach} text={n.coach} />
       <Section title={LABEL.scale} text={text.scale} />

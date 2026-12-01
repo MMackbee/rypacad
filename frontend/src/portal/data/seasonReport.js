@@ -2,8 +2,8 @@
  * Intake reports (hq card 42, 2026-11-30): the pure side of the report page,
  * its cards and the roster line. No Firebase here.
  *
- * Change one, change both: REPORT_ID and the four area keys are
- * scripts/lib/intake-report.mjs; who may read a released report is the rules'
+ * Change one, change both: REPORT_ID, the four area keys and END_OF_YEAR_AREAS are
+ * scripts/lib/intake-report.mjs (a scripts test compares the two lists); who may read a released report is the rules'
  * srFamilyOk and the route's roles in PortalRoutes.js; the copy below is
  * stand-in wording until the owner approves it (hq card 42).
  */
@@ -14,11 +14,19 @@ export const REPORT_ID = '2026-27-intake';
 export const AREA_KEYS = ['a1', 'a2', 'a3', 'a4'];
 export const STATUS = { hidden: 'hidden', released: 'released' };
 export const RATING_MAX = 5;
+/**
+ * Areas 3 and 4 (Warrior, Artist) are end-of-year metrics for this report: no rating and no focus line at intake, shown
+ * muted with their text and links kept, whatever a stored report holds. Areas are matched to the text file's areas by
+ * position (Scientist, Engineer, Warrior, Artist). Pin: the same list is END_OF_YEAR_AREAS in scripts/lib/intake-report.mjs.
+ */
+export const END_OF_YEAR_AREAS = ['a3', 'a4'];
+export const isEndOfYear = (key) => END_OF_YEAR_AREAS.includes(key);
 
 /** Page labels. */
 export const LABEL = {
   enjoyed: 'What we enjoyed', focus: 'Focus', swing: 'Parallax and swing', speed: 'Predicted clubhead speed', mph: 'mph',
   power: 'Power score', coach: "Coach's notes", scale: 'Rating scale', summary: 'Summary', writtenBy: 'Written by', notRated: 'Not rated',
+  endOfYear: 'End-of-year metric',
 };
 export const ratingWords = (n) => (Number.isInteger(n) && n >= 1 && n <= RATING_MAX ? `${n} of ${RATING_MAX}` : LABEL.notRated);
 
@@ -124,11 +132,13 @@ export function releaseReasons({ report, marks, textApproved }) {
   return out;
 }
 
-/** Summary rows: area title, rating in words, focus line (or null). */
+/** Summary rows: area title, rating in words, focus line (or null). An end-of-year area says so and carries neither, whatever is stored. */
 export function summaryRows(report, text) {
-  return AREA_KEYS.map((k, i) => ({
-    key: k, title: text?.areas?.[i]?.title ?? '', rating: ratingWords(report?.ratings?.[k]), focus: report?.focus?.[k] ?? null,
-  }));
+  return AREA_KEYS.map((k, i) => {
+    const title = text?.areas?.[i]?.title ?? '';
+    if (isEndOfYear(k)) return { key: k, title, rating: LABEL.endOfYear, focus: null, endOfYear: true };
+    return { key: k, title, rating: ratingWords(report?.ratings?.[k]), focus: report?.focus?.[k] ?? null };
+  });
 }
 
 /**
