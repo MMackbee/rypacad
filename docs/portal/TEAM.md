@@ -3819,7 +3819,13 @@ family until `approved` is true; staff see marked stand-in text meanwhile.
   stored text. Sample: `scripts/fixtures/report-text-sample.json`.
 - `scripts/import-intake-reports.mjs --file <csv> [--prod] [--allow-test-family] [--yes]`
   reads the sheet's CSV export; a child is found by the parent's sign-in email
-  and the first word of the `Name` cell; refusals are listed with their row
+  and the first word of the `Name` cell. The plan prints the whole `Name` cell
+  beside the athlete found. When the cell has a surname, its last word must be
+  the athlete's last name or that name's initial, or the row is refused; a one-word
+  cell is accepted with a warning that only the first name was checked. Every
+  ready row with an email and a first name is looked up, so two rows for one
+  athlete are both refused even when one has another problem too. A power score
+  of 0 is refused (above 0, up to 9999). Refusals are listed with their row
   number; an identical row is "unchanged"; a differing row against a released
   report is refused (pull it back first); `--yes` writes hidden reports only.
   Sample: `scripts/fixtures/intake-reports-sample.csv` (made-up athletes).
@@ -3837,10 +3843,12 @@ pull-back and a second release send nothing.
 
 ### Release order (the owner's)
 
-Functions (the new trigger), then rules, then the push. Then: load the text
-(plan run, real run, look at a report as the owner, `--approve`), run the
-import's plan, run the import, tick marks as needed, release (one at a time
-from the report page, or "Release all ready" on the roster).
+Functions (the new trigger), then rules, then the push. Then, in this order:
+the text's plan run and real run; the import's plan run and real run; open a
+report as the owner and read it with the text in place; `--approve`; tick
+marks as needed; release (one at a time from the report page, or "Release all
+ready" on the roster). A report to look at only exists after the import, and
+the approval comes after that look.
 
 ### Change one, change both
 
@@ -3850,6 +3858,6 @@ from the report page, or "Release all ready" on the roster).
 - The limits block in `scripts/lib/intake-report.mjs` (scale, caps, number
   ranges, text limits), the sheet's headings in the same file, and the page
   that lays them out.
-- `REPORT_EMAIL_GROUPING` and the `reportReady` copy in `notices.js`.
+- `REPORT_EMAIL_GROUPING` and the `reportReady` copy, both in `functions/portal/report-ready.js`.
 - `REPORT_ID` in `scripts/lib/intake-report.mjs`, `data/seasonReport.js` and
   the rules' release check on `reportTexts/{reportId}`.
