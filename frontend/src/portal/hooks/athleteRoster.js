@@ -68,11 +68,14 @@ async function loadRoster() {
   const marks = {};
   const reports = {};
   await Promise.all(athletes.map(async (a) => {
-    reports[a.id] = await readReport(a.id, REPORT_ID, true).catch(() => undefined);
-    if (reports[a.id] === undefined) delete reports[a.id];
-    // One athlete's failed read is that row's "didn't load", not the screen's error.
-    marks[a.id] = await fetchMarks(a.id).catch(() => undefined);
-    if (marks[a.id] === undefined) delete marks[a.id];
+    // One athlete's report read and marks read go out together; either failing on its own is that row's
+    // "didn't load" (the key stays absent), never the screen's error.
+    const [report, athleteMarks] = await Promise.all([
+      readReport(a.id, REPORT_ID, true).catch(() => undefined),
+      fetchMarks(a.id).catch(() => undefined),
+    ]);
+    if (report !== undefined) reports[a.id] = report;
+    if (athleteMarks !== undefined) marks[a.id] = athleteMarks;
   }));
   return {
     athletes,
