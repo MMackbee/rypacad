@@ -65,11 +65,14 @@ function subjectKeyFor(grouping, ids) {
  * One document body, or null (no read for a missing or unsafe id).
  * @param {!Object} store An admin Firestore.
  * @param {string} collection The collection.
- * @param {?string} id The document id.
+ * @param {?string} id The document id, or a path under the collection when
+ *     `nested` is true (the caller has checked each part).
+ * @param {boolean=} nested Whether `id` is a path under the collection.
  * @return {!Promise<?Object>} The body, or null.
  */
-async function bodyOf(store, collection, id) {
-  if (typeof id !== 'string' || id.length === 0 || id.includes('/')) {
+async function bodyOf(store, collection, id, nested) {
+  if (typeof id !== 'string' || id.length === 0 ||
+      (!nested && id.includes('/'))) {
     return null;
   }
   const snap = await store.collection(collection).doc(id).get();
@@ -97,6 +100,13 @@ async function handleReportReleased(change, context, deps) {
     return 'skipped';
   }
   const {athleteId, reportId} = (context && context.params) || {};
+  // The change event is old by the time it runs: send only for a report
+  // that is still released now.
+  const idsOk = typeof athleteId === 'string' && typeof reportId === 'string' &&
+      !athleteId.includes('/') && !reportId.includes('/');
+  const current = idsOk ? await bodyOf(store, 'athletes',
+      `${athleteId}/seasonReports/${reportId}`, true) : null;
+  if (!current || current.status !== 'released') return 'skipped';
   const athlete = await bodyOf(store, 'athletes', athleteId);
   const householdId = athlete && athlete.householdId;
   const household = await bodyOf(store, 'households', householdId);

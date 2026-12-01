@@ -35,6 +35,7 @@ const change = (b, a) => ({before: {data: () => b}, after: {data: () => a}});
 const HIDDEN = {status: 'hidden', ratings: {a1: 4}};
 const RELEASED = {status: 'released', ratings: {a1: 4}};
 const docs = () => ({
+  [`athletes/ava/seasonReports/${ID}`]: RELEASED,
   'households/hh': {name: 'Test family', createdBy: 'mom'},
   'athletes/ava': {name: 'Ava Testwood', householdId: 'hh'},
   'users/mom': {role: 'parent', householdId: 'hh', email: 'mom@example.test'},
@@ -86,6 +87,25 @@ test('a pull-back and a second release send nothing: the ledger row ' +
   assert.equal(sent.length, 1);
 });
 
+test('a report released and pulled back before the handler runs sends ' +
+    'nothing; a report that is gone sends nothing; a release that is still ' +
+    'released sends', async () => {
+  reset();
+  const pulled = docs();
+  pulled[`athletes/ava/seasonReports/${ID}`] = HIDDEN;
+  assert.equal(await RR.handleReportReleased(change(HIDDEN, RELEASED), ctx,
+      {db: fakeDb(pulled)}), 'skipped');
+  const gone = docs();
+  delete gone[`athletes/ava/seasonReports/${ID}`];
+  assert.equal(await RR.handleReportReleased(change(HIDDEN, RELEASED), ctx,
+      {db: fakeDb(gone)}), 'skipped');
+  assert.equal(sent.length, 0, 'no notice row and no email');
+  assert.equal(seen.size, 0, 'the ledger is untouched, so a real release ' +
+      'later still sends');
+  assert.equal(await RR.handleReportReleased(change(HIDDEN, RELEASED), ctx,
+      {db: fakeDb(docs())}), 'sent');
+});
+
 test('a missing athlete, a missing household or no household id is ' +
     'skipped without a throw', async () => {
   reset();
@@ -122,7 +142,7 @@ test('REPORT_EMAIL_GROUPING is athlete; the key follows the grouping, ' +
   assert.equal(RR.subjectKeyFor('household', ids), `hh_${ID}`);
   reset();
   const db = fakeDb({...docs(), 'athletes/bo': {name: 'Bo Testwood',
-    householdId: 'hh'}});
+    householdId: 'hh'}, [`athletes/bo/seasonReports/${ID}`]: RELEASED});
   const other = {params: {athleteId: 'bo', reportId: ID}};
   assert.equal(await RR.handleReportReleased(change(HIDDEN, RELEASED), ctx,
       {db, grouping: 'household'}), 'sent');
