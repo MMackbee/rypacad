@@ -1078,6 +1078,59 @@ service cloud.firestore {
         allow create: if signedIn() && (me().role in ['coach', 'owner'] || combineFamilyOk()) && combineShapeOk();
         allow delete: if signedIn() && (me().role == 'owner' || resource.data.enteredBy == request.auth.uid);
       }
+
+      // ---- athletes/{id}/seasonReports/{reportId} (hq card 42, 2026-11-30) ----
+      // A report on one athlete (today only '2026-27-intake'; the end-of-season
+      // report adds a second id later). The academy writes the content through
+      // scripts/import-intake-reports.mjs (admin rights, never a browser) as
+      // status 'hidden'; the owner releases it from the portal. Staff read any
+      // report; a family reads it only once released. Nobody creates or
+      // deletes from a browser. The owner's one update changes status,
+      // releasedAt and releasedBy and nothing else: release (both marks
+      // exist and reportTexts/{reportId} is approved) or pull back. Never
+      // named 'entries' or 'assessments'. Additive.
+      match /seasonReports/{reportId} {
+        // Who in a family may read a RELEASED report: a parent of the athlete's
+        // household (a parent with no household is nobody's parent: without the
+        // string check a null householdId would match an athlete's null one),
+        // or the athlete's own login when that login is the 18+ member who
+        // created their own household (the test the package-change branch of
+        // athletes uses). A child's own login is left out on purpose; this
+        // function is the one place to change that, with the route's roles in
+        // frontend/src/portal/PortalRoutes.js.
+        function srFamilyOk() {
+          return (me().role == 'parent' && me().get('householdId', null) is string
+              && athleteData(athleteId).householdId == me().householdId)
+            || (me().role == 'athlete' && me().athleteId == athleteId
+              && get(/databases/$(database)/documents/households/$(athleteData(athleteId).householdId)).data.createdBy == request.auth.uid);
+        }
+        function srChanged() {
+          return request.resource.data.diff(resource.data).affectedKeys();
+        }
+        function srRelease() {
+          let d = request.resource.data;
+          return srChanged().hasOnly(['status', 'releasedAt', 'releasedBy'])
+            && resource.data.status == 'hidden' && d.status == 'released'
+            && d.releasedAt == request.time && d.releasedBy == request.auth.uid
+            && exists(/databases/$(database)/documents/athletes/$(athleteId)/milestones/parallaxIntake)
+            && exists(/databases/$(database)/documents/athletes/$(athleteId)/milestones/fitnessAssessment)
+            && exists(/databases/$(database)/documents/reportTexts/$(reportId))
+            && get(/databases/$(database)/documents/reportTexts/$(reportId)).data.approved == true;
+        }
+        function srPullBack() {
+          let d = request.resource.data;
+          return srChanged().hasOnly(['status', 'releasedAt', 'releasedBy'])
+            && resource.data.status == 'released' && d.status == 'hidden'
+            && d.releasedAt == null && d.releasedBy == null;
+        }
+        allow read: if signedIn() && (
+          me().role in ['coach', 'mental', 'ops', 'owner']
+          || me().get('specialistId', null) != null
+          || (resource.data.status == 'released' && srFamilyOk())
+        );
+        allow create, delete: if false;
+        allow update: if signedIn() && me().role == 'owner' && (srRelease() || srPullBack());
+      }
     }
 
     // ---- diagnostics collection-group read ------------------------------
@@ -2274,6 +2327,16 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['enabled', 'enabledAt'])
         && request.resource.data.enabled is bool
         && (request.resource.data.enabledAt is string || request.resource.data.enabledAt == null);
+    }
+
+    // reportTexts/{reportId} (hq card 42, 2026-11-30): the academy's fixed
+    // wording for a report, loaded by scripts/set-report-text.mjs (admin
+    // rights, never a browser). Any signed-in account with a role document
+    // reads it; the page shows nothing from it until `approved` is true.
+    // No write from a browser: the release rule above reads `approved`. Additive.
+    match /reportTexts/{reportId} {
+      allow read: if signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      allow write: if false;
     }
 
     // ---- packages ------------------------------------------------------
