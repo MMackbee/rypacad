@@ -44,6 +44,17 @@ const writable = (text) => {
 };
 const raw = (header, rows) => `${[header, ...rows].map((r) => r.join(',')).join('\n')}\n`; // typed as is: no quoting
 const rowFor = (header, vals = {}) => header.map((h) => vals[h] ?? '');
+/** The rows of a file as a reader that honours quotes sees them (a quoted cell may hold commas and line breaks): each row is its cells' text. */
+const quoteAwareRows = (text) => {
+  const recs = [];
+  let row = [''];
+  let quoted = false;
+  for (const c of text) {
+    if (c === '"') { quoted = !quoted; row[row.length - 1] += c; } else if (c === ',' && !quoted) row.push('');
+    else if (c === '\n' && !quoted) { recs.push(row); row = ['']; } else row[row.length - 1] += c;
+  }
+  return recs;
+};
 const READY_LAST = /^The "Ready" column must be the last column of the sheet\. Move Ready to the end of the sheet/;
 
 // ---- fix 1: Ready is the last column ------------------------------------------------------------------------------
@@ -78,7 +89,13 @@ test('the review\'s sheet with Ready moved to the end is refused (a cell with a 
   const header = [...REVIEW_HEADER.filter((h) => h !== 'Ready'), 'Ready'];
   const move = (cells) => header.map((h) => cells[REVIEW_HEADER.indexOf(h)] ?? '');
   const [a, b] = reviewRows();
-  for (const length of [header.length, header.length - 1, 22, 20, 19]) {
+  // The closing row's quote ends in its 14th cell, so a closing row of `length` cells merges into one `length + 7` cells wide
+  // (the opening row's 20 cells before the quote, the merged cell, then the closing row's cells after it): 23 gives 30 and
+  // 22 gives 29 (over width), 17 gives 24 (over), 16 gives 23 (exactly the header's width), 15 gives 22 (one short).
+  const lengths = [header.length, header.length - 1, 17, 16, 15];
+  const widths = lengths.map((length) => quoteAwareRows(raw(header, [move(a), move(b).slice(0, length)]))[1].length);
+  assert.ok(widths.includes(header.length) && widths.includes(header.length - 1) && widths.some((w) => w > header.length), `merged widths ${widths}`);
+  for (const length of lengths) {
     const closing = move(b).slice(0, length);
     const text = raw(header, [move(a), closing]);
     assert.deepEqual(writable(text), [], `${length}`);
