@@ -70,9 +70,11 @@ test('item 1: a parent account beside a child login on the same email is used fo
 
 test('item 2: nameGrade is verified, held or refused, from one function', () => {
   assert.deepEqual(nameGrade('Sky Field', 'Sky Field'), { grade: 'verified' });
-  for (const cell of ['sky field', '  SKY   field ', 'Sky Field,', 'Sky Lee Field', 'Sky "Field"']) assert.equal(nameGrade(cell, 'Sky Field').grade, 'verified', cell);
-  assert.equal(nameGrade('Sky Field Lee', 'Sky Field').grade, 'refused', 'a middle word is not the surname');
-  for (const cell of ['Sky Moon', 'Sky Fi', 'Sky .']) assert.equal(nameGrade(cell, 'Sky Field').grade, 'refused', cell);
+  for (const cell of ['sky field', '  SKY   field ', 'Sky Field,', 'Sky "Field"']) assert.equal(nameGrade(cell, 'Sky Field').grade, 'verified', cell);
+  assert.equal(nameGrade('Sky Lee Field', 'Sky Field').grade, 'held', 'a middle name on one side only is held');
+  assert.equal(nameGrade('Sky Field Lee', 'Sky Field').grade, 'refused', 'a last word that is another surname is refused');
+  for (const cell of ['Sky Moon', 'Sky Fi']) assert.equal(nameGrade(cell, 'Sky Field').grade, 'refused', cell);
+  assert.equal(nameGrade('Sky .', 'Sky Field').grade, 'held', 'punctuation alone is no word');
   // held: a one-word cell, an initial (it agrees or not), a record with no surname
   const one = nameGrade('Sky', 'Sky Field');
   assert.equal(one.grade, 'held');

@@ -206,7 +206,7 @@ test('Ready last, Name and the email: short rows are still read as not ready and
 
 test('the sample sheet holds no cell with a line break, every line is one row, and it passes every check', () => {
   const recs = parseCsv(SAMPLE_TEXT);
-  assert.equal(recs.length, 30);
+  assert.equal(recs.length, 32);
   recs.forEach((r, i) => r.forEach((c, n) => assert.doesNotMatch(c, /[\r\n]/, `row ${i + 1} column ${n + 1}`)));
   assert.equal(SAMPLE_TEXT.split(/\r\n|\r|\n/).length, recs.length + 1); // every line, and the empty end after the last
   assert.equal(refusal(SAMPLE_TEXT), null);

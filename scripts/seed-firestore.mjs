@@ -651,8 +651,8 @@ function buildDocs(portal) {
   // the first name alone) and three more for the name checks, and 'lund' is flagged a test family (the import
   // refuses it unless told otherwise). Nothing else in the seed reads them.
   households.set('moore', { name: 'Moore family', guardian: { name: 'Ren Moore', email: 'ren.moore@example.com', phone: null }, stripeCustomerId: null, stripeSubscriptionId: null, periodAnchorDay: 1 });
-  // six athletes: two called Ellis; Wren, Tate, and Pia (a record with one name only) for the surname and middle-word checks; Kit for a one-word Name cell.
-  for (const [id, name] of [['ellis-moore', 'Ellis Moore'], ['ellis-hale', 'Ellis Hale'], ['wren-moore', 'Wren Moore'], ['tate-moore', 'Tate Moore'], ['pia-moore', 'Pia'], ['kit-moore', 'Kit Moore']]) {
+  // eight athletes: two called Ellis; Wren and Rae (whole names, for rows that are verified); Tate (a middle name on the sheet only), Max (a record that ends in a suffix) and Pia (a record with one name only) for the name checks; Kit for a one-word Name cell.
+  for (const [id, name] of [['ellis-moore', 'Ellis Moore'], ['ellis-hale', 'Ellis Hale'], ['wren-moore', 'Wren Moore'], ['rae-moore', 'Rae Moore'], ['tate-moore', 'Tate Moore'], ['max-moore', 'Max Moore Jr'], ['pia-moore', 'Pia'], ['kit-moore', 'Kit Moore']]) {
     athletes.set(id, { name, dob: '2013-06-01', householdId: 'moore', packageId: 'elite', contractMinutes: null, coachId: null });
   }
   households.set('lund', { name: 'Lund family', test: true, guardian: { name: 'Kai Lund', email: 'kai.lund@example.com', phone: null }, stripeCustomerId: null, stripeSubscriptionId: null, periodAnchorDay: 1 });

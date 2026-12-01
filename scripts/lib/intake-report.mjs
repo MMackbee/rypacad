@@ -13,9 +13,9 @@
  */
 
 import { visible } from './intake-csv.mjs';
-import { lookupRow, nameGrade, unverifiedMiddle, wordsOf } from './intake-match.mjs';
+import { lookupRow, nameGrade, wordsOf } from './intake-match.mjs';
 
-export { bare, lookupRow, nameGrade, pickAthlete, qualifyAccount, resolveFamily, unverifiedMiddle, usersForEmail, wordsOf } from './intake-match.mjs';
+export { comparableWords, lookupRow, nameGrade, pickAthlete, qualifyAccount, resolveFamily, usersForEmail, wordsOf } from './intake-match.mjs';
 
 export { decodeUtf8, parseCsv, checkCells, visible } from './intake-csv.mjs';
 export const noteColumns = (index) => ['notes.enjoyed', 'notes.swing', 'notes.coach'].map((k) => index[k]);
@@ -236,7 +236,8 @@ export function mentionedNames(row, others) {
     && new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(n)}(?![\\p{L}\\p{N}])`, 'iu').test(blob));
 }
 
-const initialOf = (name) => { const w = String(name ?? '').trim().split(/\s+/); return w.length > 1 ? `${w[0]} ${w[w.length - 1][0]}.` : w[0]; };
+/** The athlete as the owner checks a row: the whole name as the portal has it, and the family's name. */
+const whoIs = (athlete, household) => `${athlete.name}, ${household?.name ?? 'no family name'}`;
 
 /**
  * Pure: what the run would do. rows: from readRows; lookups: by row number; stored: the athlete's stored report (or null) by athlete id;
@@ -249,16 +250,13 @@ export function buildPlan({ rows, lookups, stored, allowTestFamily = false, conf
   const reasons = new Map(ready.map((r) => [r.rowNumber, [...r.errors]]));
   const found = new Map();
   const grades = new Map(); // row -> {grade, why}
-  const middle = new Map(); // row -> middle words of the cell that were not checked
   for (const r of ready) {
     const l = lookups.get(r.rowNumber);
     if (!l || l.error) { if (l?.error) reasons.get(r.rowNumber).push(l.error); continue; }
     found.set(r.rowNumber, l);
     const g = nameGrade(r.name, l.athlete.name);
-    if (g.grade === 'refused') reasons.get(r.rowNumber).push(`the sheet's surname does not match the athlete found for this email: sheet "${r.name}", athlete "${l.athlete.name}"`);
+    if (g.grade === 'refused') reasons.get(r.rowNumber).push("the sheet's surname does not match the athlete found for this email");
     else grades.set(r.rowNumber, g);
-    const unchecked = unverifiedMiddle(r.name, l.athlete.name);
-    if (unchecked.length) middle.set(r.rowNumber, unchecked);
     if ((l.household?.test === true || l.athlete.test === true) && !allowTestFamily) {
       reasons.get(r.rowNumber).push('this is a test family (pass --allow-test-family to import it)');
     }
@@ -275,25 +273,27 @@ export function buildPlan({ rows, lookups, stored, allowTestFamily = false, conf
     const l = found.get(r.rowNumber);
     if (l && !reasons.get(r.rowNumber).length) {
       const old = stored.get(l.athlete.id) ?? null;
-      if (old && sameContent(old, r.report)) { unchanged.push({ row: r, athlete: l.athlete }); continue; }
+      if (old && sameContent(old, r.report)) { unchanged.push({ row: r, athlete: l.athlete, household: l.household }); continue; }
       if (old?.status === 'released') { reasons.get(r.rowNumber).push('this athlete\'s report is already released and the sheet differs; pull it back first'); continue; }
       const kind = old ? 'replace' : 'new';
       if (grades.get(r.rowNumber).grade === 'held') {
         const confirmed = confirm.has(l.athlete.id);
         held.push({ row: r, athlete: l.athlete, household: l.household, why: grades.get(r.rowNumber).why, kind, confirmed });
-        if (confirmed) accepted.push({ row: r, athlete: l.athlete, kind, confirmed: true });
-      } else accepted.push({ row: r, athlete: l.athlete, kind });
+        if (confirmed) accepted.push({ row: r, athlete: l.athlete, household: l.household, kind, confirmed: true });
+      } else accepted.push({ row: r, athlete: l.athlete, household: l.household, kind });
     }
   }
   accepted.sort((x, y) => x.row.rowNumber - y.row.rowNumber);
   const heldIds = new Set(held.map((h) => h.athlete.id));
   const unusedConfirms = [...confirm].filter((id) => !heldIds.has(id));
-  const refusals = ready.filter((r) => reasons.get(r.rowNumber).length).map((r) => ({ rowNumber: r.rowNumber, reasons: reasons.get(r.rowNumber) }));
+  const refusals = ready.filter((r) => reasons.get(r.rowNumber).length).map((r) => ({
+    rowNumber: r.rowNumber, reasons: reasons.get(r.rowNumber), name: r.name, athlete: found.get(r.rowNumber)?.athlete ?? null, household: found.get(r.rowNumber)?.household ?? null,
+  }));
   const names = nameIndex(ready.map((r) => r.firstName));
   const warnings = ready.filter((r) => r.report && !reasons.get(r.rowNumber).length)
     .map((r) => ({
-      rowNumber: r.rowNumber, names: mentionedNames(r, names), unchecked: middle.get(r.rowNumber) ?? [],
-    })).filter((w) => w.names.length || w.unchecked.length);
+      rowNumber: r.rowNumber, names: mentionedNames(r, names),
+    })).filter((w) => w.names.length);
   return { accepted, held, unusedConfirms, unchanged, refusals, warnings, rowsRead: rows.length, notReady: rows.length - ready.length, shortRows: rows.filter((r) => r.short && !r.ready).map((r) => r.rowNumber) };
 }
 
@@ -316,27 +316,24 @@ export function formatPlan(plan, { ignored = [], unknown = [], blank = 0 } = {})
   out.push(`Rows read ${plan.rowsRead}${blank ? ` (${blank} empty rows skipped)` : ''}; not ready ${plan.notReady}.`);
   const short = plan.shortRows ?? [];
   if (short.length) out.push(`Rows with fewer cells than the header, read as not ready: ${short.length > 1 ? 'rows' : 'row'} ${short.length > 1 ? `${short.slice(0, -1).join(', ')} and ${short[short.length - 1]}` : short[0]}.`);
-  const line = ({ row, athlete, kind, confirmed }) => {
+  const line = ({ row, athlete, household, kind, confirmed }) => {
     const c = filledCount(row.report);
-    return `  row ${row.rowNumber}  sheet "${row.name}"  athlete ${initialOf(athlete.name)}  ${kind === 'new' ? 'new' : kind === 'replace' ? 'replaces the unreleased report' : 'unchanged'}  (${c.ratings} ratings, ${c.focus} focus lines, ${c.notes} notes, ${c.numbers} numbers)${confirmed ? '  confirmed by you' : ''}`;
+    return `  row ${row.rowNumber}  sheet "${row.name}"  athlete ${whoIs(athlete, household)}  ${kind === 'new' ? 'new' : kind === 'replace' ? 'replaces the unreleased report' : 'unchanged'}  (${c.ratings} ratings, ${c.focus} focus lines, ${c.notes} notes, ${c.numbers} numbers)${confirmed ? '  confirmed by you' : ''}`;
   };
   out.push(plan.accepted.length ? 'Would write:' : 'Nothing to write.');
   out.push(...plan.accepted.map(line));
   if (plan.unchanged.length) { out.push('Unchanged (already stored, not written):'); out.push(...plan.unchanged.map((u) => line({ ...u, kind: 'unchanged' }))); }
-  if (plan.refusals.length) { out.push('Refused:'); out.push(...plan.refusals.map((f) => `  row ${f.rowNumber}: ${f.reasons.join('; ')}`)); }
+  if (plan.refusals.length) { out.push('Refused:'); out.push(...plan.refusals.map((f) => `  row ${f.rowNumber}: ${f.reasons.join('; ')}${f.athlete ? ` (sheet "${f.name}", athlete ${whoIs(f.athlete, f.household)})` : ''}`)); }
   const waiting = (plan.held ?? []).filter((h) => !h.confirmed);
   if (waiting.length) {
     out.push('Held for your confirmation (not written):');
-    for (const h of waiting) out.push(`  row ${h.row.rowNumber}  sheet "${h.row.name}"  athlete ${h.athlete.name}, ${h.household?.name ?? 'no family name'}  id ${h.athlete.id}`, `    ${h.why}`);
+    for (const h of waiting) out.push(`  row ${h.row.rowNumber}  sheet "${h.row.name}"  athlete ${whoIs(h.athlete, h.household)}  id ${h.athlete.id}`, `    ${h.why}`);
     out.push(`To write all of the held rows, add to the command: ${waiting.map((h) => `--confirm ${h.athlete.id}`).join(' ')}`);
     out.push('Check each row against your sheet first: the Name cell does not prove the athlete is the child you mean.');
   }
   const unused = unusedConfirmMessage(plan);
   if (unused) out.push(unused);
-  if (plan.warnings.length) { out.push('Warnings:'); out.push(...plan.warnings.map((w) => `  row ${w.rowNumber}: ${[
-    w.unchecked.length ? `the Name cell has middle words that were not checked against the athlete's name: ${w.unchecked.map((u) => `"${u}"`).join(', ')}` : null,
-    w.names.length ? `the text mentions ${w.names.map((n) => `"${n}"`).join(', ')}, another athlete in this file` : null,
-  ].filter(Boolean).join('; ')}`)); }
+  if (plan.warnings.length) { out.push('Warnings:'); out.push(...plan.warnings.map((w) => `  row ${w.rowNumber}: the text mentions ${w.names.map((n) => `"${n}"`).join(', ')}, another athlete in this file`)); }
   out.push(`Totals: ${plan.accepted.length} to write, ${waiting.length} held, ${plan.unchanged.length} unchanged, ${plan.refusals.length} refused, ${plan.warnings.length} warnings, ${plan.notReady} not ready.`);
   return out.map(visible).join('\n'); // every entry is one line, so only a control character inside a name, heading or email is escaped
 }

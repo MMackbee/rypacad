@@ -12,38 +12,54 @@
 export const wordsOf = (name) => String(name ?? '').trim().split(/\s+/).filter(Boolean);
 export const bare = (w) => String(w).replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '').toLowerCase();
 
+const SUFFIXES = new Set(['jr', 'sr', 'junior', 'senior', 'ii', 'iii', 'iv', '2nd', '3rd', '4th']);
+const lettersIn = (w) => (w.match(/\p{L}/gu) ?? []).length;
+
+/** Pure: a name made comparable: NFKC, split on spaces, each word stripped of surrounding punctuation, empty words dropped, lower case. */
+export const comparableWords = (name) => String(name ?? '').normalize('NFKC').split(/\s+/)
+  .map((w) => w.replace(/^[^\p{L}\p{N}\p{M}]+|[^\p{L}\p{N}\p{M}]+$/gu, '').toLowerCase()).filter(Boolean);
+
+/** Pure: how a comparable name stands at the surname: 'none' (one word), 'suffix' (only suffix words after the first word), or its last word before any suffix: 'real', 'initial' (one letter) or 'weak' (no letter). */
+function surnameOf(words) {
+  let end = words.length;
+  while (end > 1 && SUFFIXES.has(words[end - 1])) end--;
+  if (words.length < 2) return { kind: 'none' };
+  if (end < 2) return { kind: 'suffix' };
+  const last = words[end - 1];
+  const n = lettersIn(last);
+  return { kind: n >= 2 ? 'real' : n === 1 ? 'initial' : 'weak', last };
+}
+
 /**
- * Pure: does the sheet's Name cell agree with the athlete found for the row's email?
- * verified: two or more words, and the cell's last word is the athlete's last word (no case, punctuation ignored), and
- *   that word has two or more letters.
- * held: the first name is the only thing that was matched: a one-word cell, a record with no surname, or a one-letter
- *   last word on either side (an initial is never a verified surname, even when both sides hold the same one).
+ * Pure: how the sheet's Name cell stands against the athlete found for the row's email. Both names are first made comparable
+ * (comparableWords). One definition of each grade:
+ * verified: the two are the same list of words, two or more of them, the last with two or more letters. Nothing else.
+ * refused: both have a real surname and the surnames differ. A real surname is the last word once generational suffix words
+ *   (jr, sr, junior, senior, ii, iii, iv, 2nd, 3rd, 4th) are set aside, when it has two or more letters and is not the first word.
+ * held: every other case (the first name is all that was matched): a one-word cell, an initial on either side, a suffix where a
+ *   surname should be, the same surname with other words different, a record with no surname. The reason says what differs.
  *   A held row is written only on a deliberate --confirm.
- * refused: a surname that is not the athlete's.
  * @return {{grade: 'verified'|'held'|'refused', why?: string}}
  */
 export function nameGrade(cell, athleteName) {
-  const c = wordsOf(cell);
-  const a = wordsOf(athleteName);
-  if (c.length < 2) return { grade: 'held', why: 'the Name cell has no surname, so only the first name was matched' };
-  if (a.length < 2) return { grade: 'held', why: `the athlete's record has no surname, so the sheet's surname "${c[c.length - 1]}" could not be checked` };
-  const sheet = bare(c[c.length - 1]);
-  const last = bare(a[a.length - 1]);
-  if (sheet && [...sheet].length === 1) {
-    const agrees = sheet === [...last][0];
-    return { grade: 'held', why: `the Name cell gives only the initial "${sheet.toUpperCase()}" for the surname${agrees ? '' : ', which differs from the first letter of the athlete\'s surname'}` };
+  const c = comparableWords(cell);
+  const a = comparableWords(athleteName);
+  const sheet = surnameOf(c);
+  const rec = surnameOf(a);
+  if (c.length >= 2 && c.length === a.length && c.every((w, i) => w === a[i]) && lettersIn(c[c.length - 1]) >= 2) return { grade: 'verified' };
+  if (sheet.kind === 'real' && rec.kind === 'real' && sheet.last !== rec.last) return { grade: 'refused' };
+  const held = (why) => ({ grade: 'held', why });
+  if (sheet.kind === 'none') return held('the Name cell has no surname, so only the first name was matched');
+  if (rec.kind === 'none') return held(`the athlete's record has no surname, so the sheet's surname "${wordsOf(cell).pop()}" could not be checked`);
+  if (sheet.kind === 'suffix') return held('the Name cell gives only a suffix where the surname should be, so the surname could not be checked');
+  if (rec.kind === 'suffix') return held('the athlete\'s record gives only a suffix where the surname should be, so the sheet\'s surname could not be checked');
+  if (sheet.kind === 'initial') {
+    const agrees = rec.kind !== 'weak' && sheet.last === [...rec.last][0];
+    return held(`the Name cell gives only the initial "${sheet.last.toUpperCase()}" for the surname${agrees ? '' : ', which differs from the first letter of the athlete\'s surname'}`);
   }
-  if (last && [...last].length === 1) return { grade: 'held', why: `the athlete's record gives only the initial "${last.toUpperCase()}" for the surname, so the sheet's surname "${c[c.length - 1]}" could not be checked` };
-  if (sheet && last && sheet === last) return { grade: 'verified' };
-  return { grade: 'refused' };
-}
-
-/** Pure: the middle words of a Name cell of three or more words that are not words of the athlete's name (the surname check looks at the last word only). */
-export function unverifiedMiddle(cell, athleteName) {
-  const c = wordsOf(cell);
-  if (c.length < 3) return [];
-  const known = new Set(wordsOf(athleteName).map(bare));
-  return c.slice(1, -1).filter((w) => !known.has(bare(w)));
+  if (rec.kind === 'initial') return held(`the athlete's record gives only the initial "${rec.last.toUpperCase()}" for the surname, so the sheet's surname could not be checked`);
+  if (sheet.kind === 'real' && rec.kind === 'real') return held('the surname agrees but the rest of the name differs (a middle name or a suffix on one side only)');
+  return held('the surname could not be checked: it is not a word of two or more letters on both sides');
 }
 
 /** Pure: the one athlete whose first name is `first` (no case, no surrounding spaces), or why not. */

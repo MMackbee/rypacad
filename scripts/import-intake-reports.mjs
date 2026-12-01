@@ -22,9 +22,12 @@
  * sign-in email gives the household, the child's first name picks exactly one
  * athlete in it. Only an account that speaks for the household is used for that
  * (a parent with a household, or an adult who signed up for themselves; a child's
- * own login and staff accounts are not: scripts/lib/intake-match.mjs). The Name
- * cell's surname must equal the athlete's. When only the first name could be
- * matched (a one-word cell, an initial, a record with no surname) the row is HELD:
+ * own login and staff accounts are not: scripts/lib/intake-match.mjs). A Name cell
+ * is verified only when it is the athlete's whole name on the portal (same words,
+ * no case or punctuation); a row whose surname differs is refused. When only the
+ * first name could be matched (a one-word cell, an initial, a suffix where a
+ * surname should be, a middle name or suffix on one side only, a record with no
+ * surname) the row is HELD:
  * the plan lists it with the athlete's id and it is written only when the run
  * carries --confirm <that id> (any number of times). A confirmation never lifts a
  * refusal; one that matches no held row stops a real run before anything is
