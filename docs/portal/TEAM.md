@@ -3845,11 +3845,16 @@ cannot be released; with no usable text at all they see marked stand-in text.
   row, a line break sits in a cell that is not a note (only a note may hold more
   than one line; the refusal names the row and the column's heading), or a later
   line of a note holds as many comma-separated fields as the note's own column
-  position ("a cell appears to contain another row"); a file of more than 2,000
+  position (the refusal gives that line's comma count, says it "reads as another
+  row" and asks to join the lines or use fewer commas); a file of more than 2,000
   data rows or 5 MB is refused before its rows are read. A line break in a cell
   is read as one line feed, whatever the file used. Put the notes after the number
   and rating columns, as in the sample: a note in a column near the left refuses
-  on a shorter later line. A row with fewer cells than the header row is read as
+  on a shorter later line. `Ready` must be the last column of the sheet: a sheet
+  whose last heading is not `Ready` is refused before any row is read ("Move
+  Ready to the end of the sheet"), and a row with fewer cells than the header
+  that still reads as ready refuses the whole file, naming the row. A row with
+  fewer cells than the header row is read as
   if its missing trailing cells were empty; a row cut before Ready is not ready
   and is counted among the rows not ready, and the plan names these rows ("Rows
   with fewer cells than the header, read as not ready: rows 5 and 9"). The plan
