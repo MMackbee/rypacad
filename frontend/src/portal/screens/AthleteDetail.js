@@ -7,6 +7,7 @@ import { Avatar } from '../components/MediaPlaceholder';
 import ParentContractCard from '../components/ParentContractCard';
 import ConsentDetailCard from '../components/consent/ConsentDetailCard';
 import CombineCard from '../components/combine/CombineCard';
+import { ReportStateCard } from '../components/report/ReportCards';
 import PhoneFrame from '../components/PhoneFrame';
 import ProgressMeter, { meterColor } from '../components/ProgressMeter';
 import { ReservedChip } from '../components/Reserved';
@@ -116,6 +117,7 @@ export default function AthleteDetail({ variant = 'populated', bare = false, ath
             signatures are on the family page; `demoPaperOpen` is the states harness showing that sheet. */}
         {staffFamilyRole(role) && !demoPaperOpen ? null : <ConsentDetailCard athleteId={athleteId} role={role} demoPaperOpen={demoPaperOpen} />}
         <CombineCard athleteId={athleteId ?? SEED_COMBINE_ATHLETE_ID} to={`/portal/combine/${athleteId ?? SEED_COMBINE_ATHLETE_ID}`} />
+        <ReportStateCard athleteId={athleteId ?? SEED_COMBINE_ATHLETE_ID} name={athlete?.name} role={role} />
         {/* Parents log for their kids (owner, 2026-10-28; spec 4.3): the
             child's month calendar and Log today sheet, behind the switch. */}
         {role === 'parent' && showContract ? <ParentContractCard athleteId={athleteId} athleteName={athlete?.name} /> : null}

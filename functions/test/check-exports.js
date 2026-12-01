@@ -10,7 +10,8 @@
  * 2026-11-13) and tokenRollover (one-month rollover, 2026-11-15) and
  * rollTokenAhead (a leftover token used early, 2026-11-16) and unlockDoor
  * and signDoorRules (the facility door button, 2026-11-17) and
- * openBillingPortal (Manage billing in Stripe, 2026-11-17) - 28 in
+ * openBillingPortal (Manage billing in Stripe, 2026-11-17) and
+ * onSeasonReportReleased (intake reports, 2026-11-30) - 29 in
  * all - and each declares
  * the secrets contract 6.4 binds (spec 8). No emulator:
  * it requires index.js in-process and reads each function's __endpoint.
@@ -51,6 +52,7 @@ const EXPECTED = {
   rollTokenAhead: [],
   unlockDoor: ['ALTA_UNLOCK_URL'],
   signDoorRules: [],
+  onSeasonReportReleased: MAIL,
 };
 
 assert.deepEqual(Object.keys(index).sort(), Object.keys(EXPECTED).sort(),
@@ -59,8 +61,9 @@ assert.deepEqual(Object.keys(index).sort(), Object.keys(EXPECTED).sort(),
     'requestMentalConsent, onMentalConsentSigned, moveBooking, ' +
     'staffCancelBooking, staffBookSession, tokenRollover, ' +
     'rollTokenAhead, unlockDoor, signDoorRules, openBillingPortal, ' +
+    'onSeasonReportReleased, ' +
     'nothing else');
-assert.equal(Object.keys(EXPECTED).length, 28, '28 functions');
+assert.equal(Object.keys(EXPECTED).length, 29, '29 functions');
 for (const [name, secrets] of Object.entries(EXPECTED)) {
   const ep = index[name].__endpoint || {};
   const got = (ep.secretEnvironmentVariables || []).map((s) => s.key);

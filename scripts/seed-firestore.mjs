@@ -645,6 +645,19 @@ function buildDocs(portal) {
     coachId: null,
   });
 
+  // Two more invented households for the intake-report import's sample sheet
+  // (hq card 42, 2026-11-30), each with a sign-in email so the import can find
+  // it: 'moore' has two athletes with one first name (the import must refuse
+  // the first name alone) and three more for the name checks, and 'lund' is flagged a test family (the import
+  // refuses it unless told otherwise). Nothing else in the seed reads them.
+  households.set('moore', { name: 'Moore family', guardian: { name: 'Ren Moore', email: 'ren.moore@example.com', phone: null }, stripeCustomerId: null, stripeSubscriptionId: null, periodAnchorDay: 1 });
+  // eight athletes: two called Ellis; Wren and Rae (whole names, for rows that are verified); Tate (a middle name on the sheet only), Max (a record that ends in a suffix) and Pia (a record with one name only) for the name checks; Kit for a one-word Name cell.
+  for (const [id, name] of [['ellis-moore', 'Ellis Moore'], ['ellis-hale', 'Ellis Hale'], ['wren-moore', 'Wren Moore'], ['rae-moore', 'Rae Moore'], ['tate-moore', 'Tate Moore'], ['max-moore', 'Max Moore Jr'], ['pia-moore', 'Pia'], ['kit-moore', 'Kit Moore']]) {
+    athletes.set(id, { name, dob: '2013-06-01', householdId: 'moore', packageId: 'elite', contractMinutes: null, coachId: null });
+  }
+  households.set('lund', { name: 'Lund family', test: true, guardian: { name: 'Kai Lund', email: 'kai.lund@example.com', phone: null }, stripeCustomerId: null, stripeSubscriptionId: null, periodAnchorDay: 1 });
+  athletes.set('ivy-lund', { name: 'Ivy Lund', dob: '2013-07-01', householdId: 'lund', packageId: 'elite', contractMinutes: null, coachId: null });
+
   // Assessments (2026-10-14 spec): jordan tested at baseline nine weeks ago
   // (mid-season eligible), reese said no to research (baseline due), nico's
   // family has not answered (the list can add him, out of research, and Dana's one-time
@@ -1209,6 +1222,11 @@ function buildDocs(portal) {
     // Sprint 16: the Parker guardian, so the past_due Billing hub is reachable in QA.
     ['parent-sam', { role: 'parent', athleteId: null, householdId: parkerHouseholdId, staff: false, specialistId: null, displayName: 'Sam Parker', email: 'sam.parker@example.com', notificationPrefs: null }],
     ['phil', { role: 'coach', athleteId: null, householdId: null, staff: true, specialistId: 'phil', displayName: 'Phil', email: null, notificationPrefs: null }],
+    // 2026-11-30: the two invented households of the intake import's sample sheet (see 'moore' and 'lund' above).
+    ['parent-ren', { role: 'parent', athleteId: null, householdId: 'moore', staff: false, specialistId: null, displayName: 'Ren Moore', email: 'ren.moore@example.com', notificationPrefs: null }],
+    // 2026-12-01: Wren's own login, with an email: the import must not use it to find the family (only a parent's or a self-managed adult's account is used).
+    ['athlete-wren', { role: 'athlete', athleteId: 'wren-moore', householdId: 'moore', staff: false, specialistId: null, displayName: 'Wren Moore', email: 'wren.moore@example.com', notificationPrefs: null }],
+    ['parent-kai', { role: 'parent', athleteId: null, householdId: 'lund', staff: false, specialistId: null, displayName: 'Kai Lund', email: 'kai.lund@example.com', notificationPrefs: null }],
   ]);
 
   // enrollmentRequests (contract v1.8, Sprint 10 pin A) — ONE pending
@@ -1629,6 +1647,48 @@ function buildDocs(portal) {
     eventLinks.set('workshop-1', { meetUrl: 'https://example.com/workshop-link-placeholder' });
   }
 
+  // Intake reports (hq card 42, 2026-11-30), every state the page and roster show, for the made-up
+  // Whitfield athletes: jordan released (both marks), reese hidden and ready (both marks), nico hidden
+  // with the Fitness mark missing; and the sample text, approved. All SAMPLE wording, nothing real.
+  // A released report carries releasedRev, the importedAt it was released against (the rules require them equal).
+  const IMPORTED_AT = new Date();
+  const reportsOf = (id, status) => new Map([['2026-27-intake', {
+    athleteId: id,
+    reportId: '2026-27-intake',
+    status,
+    // Warrior and Artist (a3, a4) are end-of-year metrics: no rating and no focus at intake.
+    ratings: { a1: 4, a2: id === 'reese' ? null : 3, a3: null, a4: null },
+    focus: { a1: 'Sample focus line', a2: null, a3: null, a4: null },
+    notes: { enjoyed: 'Sample note.\nA second line.', swing: 'Sample note.', coach: null },
+    predictedSpeed: 88.5,
+    powerScore: 312,
+    writtenBy: 'Sample Writer',
+    importedAt: IMPORTED_AT,
+    releasedAt: status === 'released' ? new Date() : null,
+    releasedBy: status === 'released' ? 'owner' : null,
+    releasedRev: status === 'released' ? IMPORTED_AT : null,
+  }]]);
+  const marksOf = (id, both) => new Map([
+    ['parallaxIntake', { athleteId: id, at: new Date(), by: 'owner', byName: 'Owner' }],
+    ...(both ? [['fitnessAssessment', { athleteId: id, at: new Date(), by: 'owner', byName: 'Owner' }]] : []),
+  ]);
+  const reportTexts = new Map([['2026-27-intake', {
+    title: 'SAMPLE TEXT: report title',
+    intro: 'SAMPLE TEXT: opening paragraph.\n\nSAMPLE TEXT: a second paragraph.',
+    areas: [1, 2, 3, 4].map((n) => ({
+      title: `SAMPLE TEXT: area ${n} title`,
+      body: `SAMPLE TEXT: area ${n} body.`,
+      linkLabel: n === 1 ? 'SAMPLE TEXT: link label' : null,
+      linkUrl: n === 1 ? 'https://example.com/sample' : null,
+    })),
+    scale: 'SAMPLE TEXT: how to read the five steps.',
+    numbersTitle: 'SAMPLE TEXT: heading for the note on the two numbers',
+    numbers: 'SAMPLE TEXT: a note on the two numbers.',
+    closing: 'SAMPLE TEXT: closing paragraph.',
+    approved: true,
+    updatedAt: new Date(),
+  }]]);
+
   return {
     packages,
     events,
@@ -1650,6 +1710,13 @@ function buildDocs(portal) {
     calendlyEvents,
     notifications,
     'mentalNotes/jordan/entries': mentalEntries,
+    'athletes/jordan/seasonReports': reportsOf('jordan', 'released'),
+    'athletes/reese/seasonReports': reportsOf('reese', 'hidden'),
+    'athletes/nico/seasonReports': reportsOf('nico', 'hidden'),
+    'athletes/jordan/milestones': marksOf('jordan', true),
+    'athletes/reese/milestones': marksOf('reese', true),
+    'athletes/nico/milestones': marksOf('nico', false),
+    reportTexts,
     contractCheckins,
     config,
     mentalConsents: consent.mentalConsents,

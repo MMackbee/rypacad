@@ -19,6 +19,8 @@
  * Writes are hooks/parallaxLive.js's, with the mark's doc id. An undo or clear passes the
  * mark the screen shows, and deletes only that. The attendance screen's hooks/parallax.js
  * keeps its own per-athlete cache; every Parallax-intake write here forgets that athlete's entry.
+ * Intake reports (hq card 42): alongside the marks, one getDoc of each athlete's report (staff read),
+ * tolerant of a failure on one athlete (`reports[id]` absent). `reports[id]` is the report or null.
  * Seed mode (isLive() false): the seed's athletes, no network call, ticks in memory.
  */
 import { useState } from 'react';
@@ -31,6 +33,9 @@ import { forgetIntake } from './parallax';
 import { FITNESS_DOC_ID, INTAKE_DOC_ID, intakeByName, intakeDoc } from '../data/combine';
 import { withoutTestFamilies } from '../data/testFamily';
 import { HOUSEHOLD } from '../data/seed';
+import { readReport } from './seasonReport';
+import { REPORT_ID } from '../data/seasonReport';
+import { SEED_REPORTS } from '../data/seasonReportSeed';
 
 const MARK_IDS = [INTAKE_DOC_ID, FITNESS_DOC_ID];
 
@@ -61,15 +66,22 @@ async function loadRoster() {
   ]);
   const { athletes } = withoutTestFamilies({ households: allHouseholds, athletes: allAthletes });
   const marks = {};
+  const reports = {};
   await Promise.all(athletes.map(async (a) => {
-    // One athlete's failed read is that row's "didn't load", not the screen's error.
-    marks[a.id] = await fetchMarks(a.id).catch(() => undefined);
-    if (marks[a.id] === undefined) delete marks[a.id];
+    // One athlete's report read and marks read go out together; either failing on its own is that row's
+    // "didn't load" (the key stays absent), never the screen's error.
+    const [report, athleteMarks] = await Promise.all([
+      readReport(a.id, REPORT_ID, true).catch(() => undefined),
+      fetchMarks(a.id).catch(() => undefined),
+    ]);
+    if (report !== undefined) reports[a.id] = report;
+    if (athleteMarks !== undefined) marks[a.id] = athleteMarks;
   }));
   return {
     athletes,
     households: allHouseholds,
     marks,
+    reports,
     viewer: {
       uid: user.uid,
       role: user.role,
@@ -85,11 +97,13 @@ function seedRoster() {
   const athletes = HOUSEHOLD.children.map((c) => ({
     id: c.id, name: `${c.name} ${SEED_FAMILY}`, householdId: 'whitfield', dob: c.dob, packageId: c.packageId, billing: { status: 'active' },
   }));
+  // Jordan and Reese have both marks (Reese's report is ready, Jordan's released); Nico has neither.
+  const done = (a) => ({ athleteId: a.id, at: SEED_AT, by: 'coach-luke', byName: 'Luke' });
   const marks = Object.fromEntries(athletes.map((a) => [
     a.id,
-    { [INTAKE_DOC_ID]: a.id === 'jordan' ? { athleteId: a.id, at: SEED_AT, by: 'coach-luke', byName: 'Luke' } : null, [FITNESS_DOC_ID]: null },
+    { [INTAKE_DOC_ID]: a.id === 'nico' ? null : done(a), [FITNESS_DOC_ID]: a.id === 'jordan' || a.id === 'reese' ? done(a) : null },
   ]));
-  return { athletes, households: [{ id: 'whitfield', name: HOUSEHOLD.name }], marks, viewer: SEED_VIEWER };
+  return { athletes, households: [{ id: 'whitfield', name: HOUSEHOLD.name }], marks, reports: SEED_REPORTS, viewer: SEED_VIEWER };
 }
 const SEED = seedRoster();
 

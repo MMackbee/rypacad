@@ -1,0 +1,32 @@
+{
+  "title": "SAMPLE TEXT: report title",
+  "intro": "SAMPLE TEXT: opening paragraph.\n\nSAMPLE TEXT: second paragraph.",
+  "areas": [
+    {
+      "area": "scientist",
+      "title": "SAMPLE TEXT: area 1 title",
+      "body": "SAMPLE TEXT: area 1 body.",
+      "linkLabel": "SAMPLE TEXT: link label",
+      "linkUrl": "https://example.com/sample"
+    },
+    {
+      "area": "engineer",
+      "title": "SAMPLE TEXT: area 2 title",
+      "body": "SAMPLE TEXT: area 2 body."
+    },
+    {
+      "area": "warrior",
+      "title": "SAMPLE TEXT: area 3 title",
+      "body": "SAMPLE TEXT: area 3 body."
+    },
+    {
+      "area": "artist",
+      "title": "SAMPLE TEXT: area 4 title",
+      "body": "SAMPLE TEXT: area 4 body."
+    }
+  ],
+  "scale": "SAMPLE TEXT: how to read the five steps.",
+  "numbersTitle": "SAMPLE TEXT: heading for the note on the two numbers",
+  "numbers": "SAMPLE TEXT: a note on the two numbers.",
+  "closing": "SAMPLE TEXT: closing paragraph."
+}

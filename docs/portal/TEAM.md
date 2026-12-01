@@ -3759,3 +3759,252 @@ cache refreshes within ten minutes or on reopening).
 
 Release (the owner's): rules first, then the frontend. Before the rules, a
 fitness tick is refused and the roster says "Not saved. Tap to try again."
+
+## Intake reports (hq card 42, 2026-11-30)
+
+One report per athlete, written by the mental performance coach in the owner's
+sheet, taken in by a script the owner runs (hidden), released by the owner in
+the portal, read by the athlete's household. The academy's real wording is
+never in this repo: the fixed text lives in the database.
+
+### `athletes/{athleteId}/seasonReports/{reportId}`
+
+`reportId` is `2026-27-intake` today (the end-of-season report will add a
+second; nothing may assume one per athlete).
+
+| Field | Type | Notes |
+|---|---|---|
+| `athleteId`, `reportId` | string | the path's ids |
+| `status` | string | `hidden` or `released` |
+| `ratings` | map | `a1`..`a4`, each an integer 1 to 5 or null |
+| `focus` | map | `a1`..`a4`, each a string of at most 120 characters or null |
+| `notes` | map | `enjoyed`, `swing`, `coach`, each at most 600 characters or null |
+| `predictedSpeed` | number or null | mph, stored as given; no formula in the app |
+| `powerScore` | number or null | stored as given |
+| `writtenBy` | string or null | at most 40 characters |
+| `importedAt` | timestamp | the server's time at the last import |
+| `releasedAt`, `releasedBy` | timestamp, string | null while hidden |
+| `releasedRev` | timestamp | null while hidden; on release, the `importedAt` the owner was shown (the rules require it to equal the stored one) |
+
+The four areas are `a1` to `a4` in the order of the sheet's columns
+(Scientist, Engineer, Warrior, Artist); their titles are in the text document, matched to the areas by position.
+Warrior and Artist (`a3`, `a4`) are end-of-year metrics (owner, 2026-12-01): the import refuses a rating or focus
+typed into their four cells ("Warrior rating is an end-of-year metric; leave it blank"; the four columns stay in the
+sheet's header), and the page and the Summary show "End-of-year metric" in place of a rating and no focus line,
+whatever a stored report holds; their text and links stay.
+Who: the import script writes it with admin rights (content, always `hidden`).
+Staff (coach, mental, ops, owner, any specialist) read any report. A family
+reads a report only once `released`: a parent of the athlete's household, or
+the athlete's own login when that login is the 18+ member who created their
+own household. A child's own login does not (one function, `srFamilyOk`).
+Nobody creates or deletes from a browser. The owner's one update changes
+`status`, `releasedAt`, `releasedBy` and `releasedRev` only: release (`hidden` to
+`released`; both `milestones/parallaxIntake` and `milestones/fitnessAssessment`
+exist, `reportTexts/{reportId}.approved == true`, and `releasedRev` is a
+timestamp equal to the stored `importedAt`, so the owner releases the import he
+was shown and not a later one) or pull back (`releasedRev` back to null). A
+report imported again after the owner opened it is refused on release: the page
+says so, shows the new content, and the owner releases again; Release all lists
+such a report as changed and starts no second attempt on it. The device the owner
+reads on keeps what he read: when the owner's own account opens a report page, the
+browser's local storage records that report's `importedAt` for that account (key
+`rypReportReads`, a map keyed by the uid of `[athleteId, importedAt]` pairs, ids and
+times only, the last 300; no other role records anything; it is not cleared on sign-out,
+which lives in `PortalRoutes.js`). Release all leaves out a ready report whose
+current `importedAt` is not the one recorded, lists it as "<Name>: imported again since
+you read it" and leaves it hidden until he opens it again; a report never opened on
+that device is released as before, and the confirm says how many of the reports it
+will release were not opened there and when the newest was imported. A hidden report's
+roster line ends with its import time; a report whose `importedAt` is missing or not a
+time is never ready, and the roster line and the page's reasons say "No import time: run the
+import again". A family reads with a
+query filtered to `status == 'released'`; there is no collection-group rule.
+Rules: the `seasonReports` block under `athletes`; probe:
+`scripts/rules-probes/season-reports.mjs`.
+
+### `reportTexts/{reportId}`
+
+The academy's fixed wording: `title` (80), `intro` (optional, 1500), `areas`
+(exactly four of `title` 60, `body` 2000, optional `linkLabel` 80 and
+`linkUrl`, which must start with `https://`, and `area`, which names the area:
+`scientist`, `engineer`, `warrior`, `artist`, in that order, so position never
+decides; the page ignores it), `scale` (800), `numbersTitle`
+(optional, 80, one visible line: the heading of the note on the two numbers; given
+only with `numbers`), `numbers` (optional,
+1500), `closing` (optional, 2000), `approved` (bool), `updatedAt`.
+Plain text; a blank line starts a paragraph. In the numbers note alone, a
+paragraph that begins with `**phrase**` shows the phrase in bold. Staff (coach, mental, ops, owner,
+any specialist) read it always; any other signed-in account with a `users`
+document reads it only once `approved` is true, so a family cannot read the
+wording before the owner has approved it. Nobody writes it from a browser. On a
+report page a family sees nothing from it until `approved` is true (a refused
+read of the text reads as "being prepared"). Staff see the loaded text before
+it is approved, under the line "The academy's text is loaded but not approved.
+Families cannot see this report until it is approved." and the report still
+cannot be released; with no usable text at all they see marked stand-in text.
+
+### The scripts (owner runs them; both only print a plan without `--yes`)
+
+- `scripts/set-report-text.mjs --file <json> [--prod] [--replace-approved] [--yes]`
+  validates and prints the text, stores it with `approved: false`; refuses over
+  approved text unless `--replace-approved` (then families with a released
+  report see the new wording at once). `--approve [--prod] [--yes]` approves the
+  stored text, and refuses if the stored areas do not name themselves in order (load
+  the file again). The plan prints each area as `AREA 3 (warrior, end-of-year, no
+  rating)` and, under the note, the phrases that will be bold (`Bold: ...`) and any
+  `**` shown as written. Sample: `scripts/fixtures/report-text-sample.json`.
+- `scripts/import-intake-reports.mjs --file <csv> [--prod] [--allow-test-family] [--yes]`
+  [--confirm <athleteId>:<code>]... [--confirm-file <path>] reads the sheet's CSV export; a child is found by the
+  parent's sign-in email and the first word of the `Name` cell. Only an account
+  that speaks for the household is used to find the family: a `users` document
+  with role `parent` and a household, or an adult who signed up for themselves
+  (role `athlete`, and the household of that login's own athlete was created by
+  that login: the rules' `srFamilyOk`). A child's own login or a staff account
+  with the same email is not used. The `users` documents are found by an exact match
+  on the stored email, asked twice (as typed on the sheet, trimmed, and lower-cased; an
+  account found by both counts once). With no qualifying account the row is refused
+  ("no parent account has the sign-in email <email> (the match is exact: check it
+  against the family's page in Admin)"), and an adult resolves only to their own
+  athlete. The plan prints, for every row it would write, leave unchanged, hold or
+  refuse for its name, the `Name` cell as typed and the athlete's whole name as the
+  portal has it, with the family's name. The `Name` cell is graded by one function
+  (`nameGrade`, `scripts/lib/intake-match.mjs`). Both names are first made comparable:
+  Unicode-normalised (NFKC), curly and other apostrophe-like marks read as a straight
+  apostrophe and dash-like marks as a hyphen, split on spaces, each word stripped of
+  surrounding punctuation, empty words dropped, and case folded so that words a person
+  would call the same word agree ("Straße" and "STRASSE"); a hyphenated surname is still
+  not the same name as the same two words with a space. That is all the
+  grade does: it is advice printed beside a held row, and it decides nothing.
+  The advice reads "verified" when the two names are the same list of words, two or
+  more of them, each with a real surname (defined next), and the surname of the whole
+  name is the family's surname: the surname of the guardian's name on the household
+  record (the household's own name is not read). The surname of a name is its last
+  word that is not a suffix (jr, jnr, sr, snr, junior, senior, Roman numerals,
+  ordinals such as 2nd or 5th, in any punctuation) and not its first word, when that
+  word has two or more letters and no digit; a name may have none, and then the
+  family's record gives no surname. Refused: both names
+  have a real surname and the surnames differ (a real surname is the last word once
+  a suffix, as defined above, is set aside,
+  when it has two or more letters and is not the first word), so "Max Pike" against
+  "Max Pike Jnr", "Max Pike VI" or "Max Pike 5th" (a suffix on one side only) is held, with the
+  advice "the names differ only by a suffix on one side", and can be confirmed), or one side gives only
+  an initial for the surname and it is not the first letter of the other side's surname
+  (or initial): an initial that disagrees is refused, like a whole surname that
+  disagrees, and one that agrees stays held. Held: every other row in
+  which the first name found exactly one athlete, a whole name that is the portal's
+  included. No row is written because its name matched: the import writes only the
+  rows the owner has confirmed, one by one. The plan lists each held row under
+  "Held for your confirmation" with two lines: the row number, the `Name` cell as
+  typed, the athlete's whole name, the family's guardian name and how the names agree
+  (the advice: for example "the sheet's name is the portal's whole name and its surname
+  is the family's", or "the surname is not the family's name on the portal", with the
+  family surname it was compared with or "the family's record gives no surname"), and what
+  confirming it would do (it would be a new report, would replace the unreleased report, or
+  would repair a report with no import time); then
+  one line valid in a confirmations file as it stands, `<athleteId>:<code>  # a
+  note`. The code is eight characters, worked out in the pure lib (`confirmCode`,
+  `scripts/lib/intake-match.mjs`) from the athlete's id, the row's `Name` cell as typed
+  and the row's email, so it changes whenever any of them changes: a confirmation is for
+  one row as it reads now. No line accepts several rows. How the owner works: run the
+  plan; check each held row against the sheet; copy the lines he accepts into a text file
+  on his own machine; run again with `--confirm-file <path>` (and look at the plan), then
+  with `--yes`. `--confirm <athleteId>:<code>` gives one confirmation on the command
+  line; flags and a file may be used together and the same confirmation twice is one. In
+  the file, blank lines and lines starting with `#` are ignored, everything from the
+  first " #" on a line is a note, and what remains must be one `<athleteId>:<code>`; a
+  malformed line refuses the run, naming its number. An athlete's id is a record id, not a
+  secret, but the file stays on the owner's machine and out of any repository. A confirmed row is
+  written and marked "confirmed by you" followed by the same advice, the `Name` cell as
+  typed and the athlete's whole name and family, in the plan and in the run's output. A
+  row already stored unchanged needs nothing: it is listed as unchanged, it is not
+  written, and a confirmation for it is not "unused"; a row that would repair a report with no import time
+  is a write and needs its confirmation. A confirmation with no code, a wrong code, for a row that changed or
+  for a row that is refused or unknown never lifts a refusal and never changes which athlete a row resolves to; it is listed
+  as not used and stops a `--yes` run before anything is written. A plan-only run ends by telling him what is left to do: with held rows and none confirmed, to check them, copy the lines he accepts into a text file and run again with `--confirm-file`; `--yes` is mentioned only when a confirmed row would be written. A confirmations file that is not UTF-8 text is refused with a message saying so and naming the file. `--yes` with no confirmation writes nothing and says so, and the run's last line
+  says how many held rows were left unwritten. The totals count confirmed rows to be written, held rows waiting for confirmation, refusals and unchanged rows apart. One warning remains, so
+  nothing passes silently: another athlete's first name in the row's text. Every ready row with an email and a first name is looked up, so two rows for one
+  athlete are both refused even when one has another problem too. A power score
+  of 0 is refused (above 0, up to 9999). Refusals are listed with their row
+  number; an identical row is "unchanged"; a differing row against a released
+  report is refused (pull it back first); `--yes` writes hidden reports only. A stored hidden report whose `importedAt` is missing or not a time is never "unchanged": the plan says "replaces a report with no import time" and a real run writes it afresh with a new `importedAt` (the import repairs it).
+  The sheet is exported as CSV in UTF-8 (Excel: "CSV UTF-8"; Google Sheets:
+  Download as CSV); a file that is not valid UTF-8 is refused before any row is
+  read. The file is read strictly and refused whole, naming the row, when a
+  quoted cell is never closed, a quote sits inside a cell that did not start
+  with one, text follows a closing quote, a row has more cells than the header
+  row, or a cell holds a line break. A cell is one line, so a note is one
+  paragraph: every line of the file is one row, and a quote typed in one row can
+  never take in another. A file with a line break in any cell is refused whole
+  before any row is read, and the refusal lists every such cell in one go (its
+  sheet row (the header is row 1, whatever lines a row took), the cell's heading
+  and the row's `Name` cell), so the coach can
+  fix them all in one pass; a quote never closed is its own refusal naming the
+  row where it opened. A file of more than 2,000 data rows or 5 MB is refused
+  before its rows are read. `Ready` must be the last column of the sheet: a sheet
+  whose last heading is not `Ready` is refused before any row is read ("Move
+  Ready to the end of the sheet"), and a row with fewer cells than the header
+  that still reads as ready refuses the whole file, naming the row (clear whatever is in the cells after `Ready` in that row, or fill its missing cells). A row with
+  fewer cells than the header row is read as
+  if its missing trailing cells were empty; a row cut before Ready is not ready
+  and is counted among the rows not ready, and the plan names these rows ("Rows
+  with fewer cells than the header, read as not ready: rows 5 and 9"). The plan
+  prints "Data rows read: N. Check this against the number of rows in your
+  sheet." on its first line. Refused for the
+  row: a control character, a line or paragraph separator, a direction mark or a
+  replacement character (U+FFFD) in any cell of a ready row, and an email address
+  in a focus line, a note or the writer's name. The plan prints names, headings
+  and emails with control characters shown as text.
+  Sample: `scripts/fixtures/intake-reports-sample.csv` (made-up athletes).
+
+### The email
+
+`onSeasonReportReleased` (`functions/portal/report-ready.js`) fires when
+`status` goes to `released` and sends one `report-ready` notice (category
+`progress`, so it follows the family's Progress summaries setting) through
+`sendNotice` to the household with no `athleteId`: the parents and a
+self-managed adult, never a child's login. The ledger key is
+`report-ready_<subjectKey>`; `REPORT_EMAIL_GROUPING` (`athlete` or
+`household`) picks `<athleteId>_<reportId>` or `<householdId>_<reportId>`, so a
+pull-back and a second release send nothing. The handler reads the report
+again before it sends and does nothing when it is no longer `released`.
+
+### Release order (the owner's)
+
+Functions (the new trigger), then rules, then the push. Then, in this order:
+the text's plan run and real run; the import's plan run and real run; the
+owner opens a report and reads it with his text in place, marked not approved
+(families cannot read the text yet); `--approve`; tick marks as needed;
+release (one at a time from the report page, or "Release all ready" on the
+roster). A report to look at only exists after the import, and the approval
+comes after that look.
+
+### Change one, change both
+
+- The family test in the rules (`srFamilyOk`) and the route's roles in
+  `PortalRoutes.js` (`reports/:athleteId/:reportId`), and the cards that show
+  the report; and the accounts the import counts as speaking for a household
+  (`qualifyAccount` in `scripts/lib/intake-match.mjs`).
+- `releasedRev`: the rules' release and pull-back checks, the release calls in
+  `hooks/seasonReport.js` (and the revision the page and Release all pass), and
+  the import's `reportDocument` (writes it null).
+- The device record of what the owner read: `readRecord` and `recordRead` in
+  `hooks/seasonReport.js`, `noteRead`, `cleanReads` and `READ_CAP` in
+  `data/seasonReport.js`, the page that records it (`screens/SeasonReport.js`) and
+  the roster that reads it for Release all (`screens/AdminAthletes.js`).
+- The `--confirm` words and the confirmations file: `confirmCode`, `confirmWords` and `parseConfirmFile` in
+  `scripts/lib/intake-match.mjs`, the plan's lines and the run's output in
+  `scripts/lib/intake-report.mjs`.
+- The limits block in `scripts/lib/intake-report.mjs` (scale, caps, number
+  ranges, text limits), the sheet's headings in the same file, and the page
+  that lays them out.
+- The staff test in the `reportTexts` read and the one in the `seasonReports`
+  read (same roles), and the page's `isStaffRole` in `hooks/seasonReport.js`.
+- `REPORT_EMAIL_GROUPING` and the `reportReady` copy, both in `functions/portal/report-ready.js`.
+- `REPORT_ID` in `scripts/lib/intake-report.mjs`, `data/seasonReport.js` and
+  the rules' release check on `reportTexts/{reportId}`.
+- `END_OF_YEAR_AREAS` (`['a3', 'a4']`, Warrior and Artist) in `scripts/lib/intake-report.mjs`
+  and in `data/seasonReport.js`; a scripts test reads the second file and fails if the two differ.
+  Each area of the text file names itself (`AREA_ORDER` in `scripts/lib/intake-text.mjs`, where
+  `END_OF_YEAR_AREAS` now lives and is re-exported from `intake-report.mjs`).
+- `LEAD_IN` (the bold lead-in pattern) in `scripts/lib/intake-text.mjs` and in
+  `components/report/ReportParts.js`; a scripts test reads the second file and fails if the two differ.

@@ -32,6 +32,7 @@ import { taskHidden } from './rules-probes/hidden.mjs';
 import { taskTourBrackets } from './rules-probes/tour-brackets.mjs';
 import { taskBookingChanges } from './rules-probes/booking-changes.mjs';
 import { taskCombine } from './rules-probes/combine.mjs';
+import { taskSeasonReports } from './rules-probes/season-reports.mjs';
 import { taskMentalNote } from './rules-probes/mental-note.mjs';
 import { taskDoor } from './rules-probes/door.mjs';
 import { taskBillingPortal } from './rules-probes/billing-portal.mjs';
@@ -1176,6 +1177,7 @@ async function runPass(label) {
     await taskCombine();
     await taskMentalNote();
     await taskDoor(); await taskBillingPortal(); await taskEvents();
+    await taskSeasonReports();
   } finally { await teardown(); }
 }
 

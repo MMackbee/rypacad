@@ -1,0 +1,8 @@
+# Made-up confirmations for scripts/fixtures/intake-reports-sample.csv (the sample sheet's rows, as the test families read them).
+# One confirmation per line; blank lines and lines starting with # are ignored; a note starts at " #".
+
+nico:c025b8e3  # row 2: "Nico Whitfield" is Nico Whitfield (guardian Dana Whitfield)
+rae-moore:0729f80c  # row 29: "Rae Moore" is Rae Moore (guardian Ren Moore)
+
+sage-parker:f05803a8  # row 3: "Sage P." is Sage Parker (guardian Sam Parker)
+pia-moore:cc5e8bb8

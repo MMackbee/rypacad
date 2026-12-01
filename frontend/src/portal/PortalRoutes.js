@@ -27,6 +27,7 @@ import { attendanceReadOnlyFor } from './data/specialists';
 import { CombineRoute, loadCombine } from './CombineRoutes';
 import { StaffAthleteRedirect } from './StaffFamilyRoutes';
 import { staffAthletePath } from './data/staffFamily';
+import { reportPath } from './data/seasonReport';
 import { AdminDoorRoute } from './DoorRoutes';
 import ResearchConfirmGate from './components/ResearchConfirmGate';
 
@@ -44,6 +45,8 @@ const named = (load, name) => lazy(() => load().then((m) => ({ default: m[name] 
 // The review harness imports every screen, so it must be lazy too or it
 // drags the whole app back into the first bundle.
 const StatesHarness = lazy(() => import('./StatesHarness'));
+// Intake reports (hq card 42): its own chunk.
+const SeasonReportRoute = named(() => import('./screens/SeasonReport'), 'SeasonReportRoute');
 // One loader per screen module, shared by lazy() and the warm-up below, so
 // both hit the same chunk (and webpack's cache) - no new chunk boundaries.
 const loadOnboarding = () => import('./screens/OnboardingFlow');
@@ -489,7 +492,8 @@ function AthletesRoute() {
   if (live && loading) return null;
   return (
     <AdminAthletes bare role={(live && user?.role) || 'owner'} onBack={() => navigate('/portal/admin')}
-      onOpenHousehold={(id) => navigate(`/portal/admin/households/${id}`)} />
+      onOpenHousehold={(id) => navigate(`/portal/admin/households/${id}`)}
+      onOpenReport={(id, name) => navigate(reportPath(id), { state: { name } })} />
   );
 }
 
@@ -959,6 +963,8 @@ export default function PortalRoutes() {
       {/* Combine scores (2026-11-11 spec 4): an athlete's own; one athlete's for parents and staff. */}
       <Route path="combine" element={<RequireRole roles={['athlete']}><CombineRoute /></RequireRole>} />
       <Route path="combine/:athleteId" element={<RequireRole roles={['parent', 'coach', 'mental', 'ops', 'owner']}><CombineRoute /></RequireRole>} />
+      {/* Intake reports (hq card 42): parents, staff and the self-managed adult; a child's own login is turned away (the rules' srFamilyOk). */}
+      <Route path="reports/:athleteId/:reportId" element={<RequireRole roles={['parent', 'coach', 'ops', 'owner', 'mental']} selfManaged><SeasonReportRoute /></RequireRole>} />
       {/* Hidden until closer to launch (owner, 2026-09-30): a stale link
           goes through the index, which lands the account on its own home. */}
       <Route

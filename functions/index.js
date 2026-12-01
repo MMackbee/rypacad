@@ -133,6 +133,7 @@ const {rollTokenAhead} = require('./portal/roll-ahead');
 const {staffCancelBooking} = require('./portal/staff-cancel');
 const {staffBookSession} = require('./portal/staff-book');
 const {unlockDoor} = require('./portal/door');
+const {onSeasonReportReleased} = require('./portal/report-ready');
 const {signDoorRules} = require('./portal/door-rules');
 const {isFreeComp} = require('./portal/move-decide');
 const {sessionStarted} = require('./portal/session-time');
@@ -187,6 +188,9 @@ exports.submitFeedback = submitFeedback;
 // the receipt for a portal signature. Both send mail.
 exports.requestMentalConsent = requestMentalConsent;
 exports.onMentalConsentSigned = mentalConsent.onMentalConsentSigned;
+// Intake reports (hq card 42, 2026-11-30): one email when the owner releases
+// a family's report. Binds the mail secrets.
+exports.onSeasonReportReleased = onSeasonReportReleased;
 // The facility door button (2026-11-17): unlockDoor binds ALTA_UNLOCK_URL,
 // which must exist before any functions deploy that includes it.
 exports.unlockDoor = unlockDoor;
