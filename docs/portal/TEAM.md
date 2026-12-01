@@ -3842,13 +3842,19 @@ cannot be released; with no usable text at all they see marked stand-in text.
   read. The file is read strictly and refused whole, naming the row, when a
   quoted cell is never closed, a quote sits inside a cell that did not start
   with one, text follows a closing quote, a row has more cells than the header
-  row, or a cell holds a line break followed by a line with as many commas as
-  half the header's cells ("a cell appears to contain another row"); a file of
-  more than 2,000 data rows or 5 MB is refused before its rows are read. A row
-  with fewer cells than the header row is read as if its missing trailing cells
-  were empty; Ready is the last column, so such a row is not ready and is counted
-  among the rows not ready. The plan prints "Data rows read: N. Check this
-  against the number of rows in your sheet." on its first line. Refused for the
+  row, a line break sits in a cell that is not a note (only a note may hold more
+  than one line; the refusal names the row and the column's heading), or a later
+  line of a note holds as many comma-separated fields as the note's own column
+  position ("a cell appears to contain another row"); a file of more than 2,000
+  data rows or 5 MB is refused before its rows are read. A line break in a cell
+  is read as one line feed, whatever the file used. Put the notes after the number
+  and rating columns, as in the sample: a note in a column near the left refuses
+  on a shorter later line. A row with fewer cells than the header row is read as
+  if its missing trailing cells were empty; a row cut before Ready is not ready
+  and is counted among the rows not ready, and the plan names these rows ("Rows
+  with fewer cells than the header, read as not ready: rows 5 and 9"). The plan
+  prints "Data rows read: N. Check this against the number of rows in your
+  sheet." on its first line. Refused for the
   row: a control character, a line or paragraph separator, a direction mark or a
   replacement character (U+FFFD) in any cell of a ready row, and an email address
   in a focus line, a note or the writer's name. The plan prints names, headings
