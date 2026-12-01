@@ -170,3 +170,14 @@ test('round 5, fix 1: a family whose read of the text is refused gets no text an
   expect(mockCalls.filter((c) => c[0] === 'getDoc' && c[1] === 'reportTexts/2026-27-intake')).toHaveLength(1);
   await parent.unmount();
 });
+
+test('round 5, review 1: when only one mark read fails and the others succeed, readReleaseState rejects: a failed mark is never "missing"', async () => {
+  for (const failing of ['athletes/ava/milestones/parallaxIntake', 'athletes/ava/milestones/fitnessAssessment']) {
+    mockDocs.failOn = failing;
+    await expect(readReleaseState('ava')).rejects.toMatchObject({ code: 'permission-denied' });
+  }
+  mockDocs.failOn = 'reportTexts/';
+  await expect(readReleaseState('ava')).rejects.toBeTruthy();
+  mockDocs.failOn = null;
+  expect((await readReleaseState('ava')).marks).toEqual({ parallax: true, fitness: true });
+});

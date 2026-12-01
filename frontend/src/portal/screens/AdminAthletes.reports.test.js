@@ -132,3 +132,37 @@ test('round 4, findings 2 and 11: a refused report is explained from fresh reads
   expect(r.text()).not.toContain('Release all ready (');
   await r.unmount();
 });
+
+test("round 5, fix 11: a run that finds the text not approved turns Release all into the off line at once; the refused report's row is not offered again", async () => {
+  withReports({ 'a-ada': READY, 'a-bo': READY });
+  mockRoster.data.marks['a-bo'] = { parallaxIntake: mark('Luke'), fitnessAssessment: mark('Pat', 'u-owner') };
+  mockRelease.mockReset();
+  mockRelease.mockImplementation(async () => { throw new Error('refused'); });
+  mockExplain.mockResolvedValue({ marks: { parallax: true, fitness: true }, report: { id: '2026-27-intake', status: 'hidden' }, textApproved: false });
+  const r = await screen();
+  await r.click('Release all ready (2)');
+  await r.click('Yes');
+  expect(r.text()).toContain('Done. Released 0 of 2.');
+  expect(r.text()).toContain("Ada Moss: The academy's text is not approved");
+  expect(r.text()).toContain("Release all is off: the academy's text is not approved.");
+  expect(r.button('Release all ready (2)')).toBeNull();
+  await r.unmount();
+});
+
+test("round 5, fix 10: ticking the mark a refusal named removes that refusal from the roster", async () => {
+  withReports({ 'a-ada': READY, 'a-bo': READY });
+  mockRoster.data.marks['a-bo'] = { parallaxIntake: mark('Luke'), fitnessAssessment: mark('Pat', 'u-owner') };
+  mockRelease.mockReset();
+  mockRelease.mockImplementation(async (ids) => { if (ids.length > 1 || ids[0] === 'a-bo') throw new Error('refused'); });
+  mockExplain.mockResolvedValue({ marks: { parallax: true, fitness: false }, report: { id: '2026-27-intake', status: 'hidden' }, textApproved: true });
+  const r = await screen();
+  await r.click('Release all ready (2)');
+  await r.click('Yes');
+  expect(r.text()).toContain('Bo Moss: Fitness mark missing');
+  expect(r.text()).toContain('Hidden · waiting on Fitness');
+  await r.click('Fitness assessment: Bo Moss'); // the owner ticks the missing mark
+  expect(r.text()).not.toContain('Bo Moss: Fitness mark missing');
+  expect(r.text()).toContain('Done. Released 1 of 2.');
+  expect([...r.container.querySelectorAll('[data-roster-report]')].map((n) => n.textContent)[1]).toBe('Hidden · ready to release');
+  await r.unmount();
+});

@@ -117,6 +117,11 @@ export default function AdminAthletes({ bare = false, role = 'owner', onBack, on
     for (const [id, at] of Object.entries(releasedNow)) now[id] = { ...(now[id] ?? {}), status: 'released', releasedAt: at };
     return now;
   }, [data?.reports, releasedNow, refreshed]);
+  // The line each row shows for its report: Release all drops a listed refusal when its athlete's line changes.
+  const rowStates = useMemo(
+    () => Object.fromEntries(rows.map((r) => [r.athleteId, rosterLine(reports?.[r.athleteId], markFlags(marks, r.athleteId))])),
+    [rows, reports, marks]
+  );
   const shown = filterRows(searchRows(rows, search), filter, marks, kept, reports);
   const readyRows = rows.filter((r) => rosterReady(reports?.[r.athleteId], markFlags(marks, r.athleteId)));
   const canTick = data?.viewer?.role === 'owner';
@@ -163,6 +168,7 @@ export default function AdminAthletes({ bare = false, role = 'owner', onBack, on
               owner={canTick}
               onReleased={(ids) => setReleasedNow((o) => ({ ...o, ...Object.fromEntries(ids.map((id) => [id, new Date()])) }))}
               onRefreshed={onRefreshed}
+              rowStates={rowStates}
             />
             {shown.length === 0 ? (missing > 0 ? null : (
               <Body size={12} tone={color.textTertiary}>{COUNT_EMPTY}</Body>

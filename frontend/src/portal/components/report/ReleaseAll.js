@@ -5,6 +5,8 @@ import { Body } from '../Primitives';
 import { readReleaseState, releaseReports } from '../../hooks/seasonReport';
 import { CONTROL, ROSTER, releaseReasons } from '../../data/seasonReport';
 
+const NO_STATES = {};
+
 const pill = (tone) => ({
   minHeight: TOUCH_MIN, padding: '0 16px', borderRadius: radius.pill, border: `1px solid ${tone}`, background: 'transparent',
   color: tone, font: `600 14px ${font.body}`, cursor: 'pointer',
@@ -46,14 +48,17 @@ async function explain(r, onRefreshed) {
  * only when those reads fail too, and `onRefreshed(athleteId, state)` lets the
  * roster update that athlete's row. The run ends with "Done. Released i of n.",
  * which takes keyboard focus; opening the confirm moves focus to Cancel and the
- * question is an alert. While the text is not approved the control is one line
- * saying so. While a run is going the control is replaced by the running count
- * and cannot start a second run. Ops sees neither.
+ * question is an alert. While the text is not approved (as the roster reads it,
+ * or as a run's fresh reads found it) the control is one line saying so, and a
+ * finished run's result stays beneath it. A listed refusal goes away when that
+ * athlete's entry in `rowStates` (the line the row shows) changes. While a run is
+ * going the control is replaced by the running count and cannot start a second
+ * run. Ops sees neither.
  * @param {{ready: Array<{athleteId: string, householdId: ?string, name: string}>, textApproved: ?boolean,
  *   owner: boolean, onReleased: (athleteIds: string[]) => void,
- *   onRefreshed: ?((athleteId: string, state: object) => void)}} props
+ *   onRefreshed: ?((athleteId: string, state: object) => void), rowStates: ?Object<string, ?string>}} props
  */
-export default function ReleaseAll({ ready, textApproved, owner, onReleased, onRefreshed }) {
+export default function ReleaseAll({ ready, textApproved, owner, onReleased, onRefreshed, rowStates = NO_STATES }) {
   const [confirming, setConfirming] = useState(false);
   const [progress, setProgress] = useState(null);
   const [failed, setFailed] = useState([]);
@@ -63,9 +68,17 @@ export default function ReleaseAll({ ready, textApproved, owner, onReleased, onR
   const statusRef = useRef(null);
   useEffect(() => { if (confirming && cancelRef.current) cancelRef.current.focus(); }, [confirming]);
   useEffect(() => { if (ended && statusRef.current) statusRef.current.focus(); }, [ended]);
+  // A refusal notes its athlete's row state when it is listed, and goes away when that state changes (a missing mark ticked, say).
+  useEffect(() => {
+    setFailed((list) => {
+      const next = list.filter((f) => f.state === undefined || f.state === (rowStates[f.athleteId] ?? null)).map((f) => (f.state === undefined ? { ...f, state: rowStates[f.athleteId] ?? null } : f));
+      return next.length === list.length && next.every((f, i) => f === list[i]) ? list : next;
+    });
+  }, [rowStates, failed]);
   const busy = useRef(false); // set at once, before a re-render: a second tap cannot start a second run
   if (!owner || (!ready.length && !progress)) return null;
-  if (textApproved === false && !progress && !running) return <Body size={14} tone={color.textTertiary}>{ROSTER.textNotApproved}</Body>;
+  const off = textApproved === false && !running;
+  if (off && !progress) return <Body size={14} tone={color.textTertiary}>{ROSTER.textNotApproved}</Body>;
   if (textApproved == null && !progress && !running) return null;
 
   const run = async () => {
@@ -94,7 +107,7 @@ export default function ReleaseAll({ ready, textApproved, owner, onReleased, onR
               done += 1;
               onReleased([r.athleteId]);
             } catch (alone) {
-              misses.push(await explain(r, onRefreshed));
+              misses.push({ athleteId: r.athleteId, line: await explain(r, onRefreshed) });
             }
             setProgress(ROSTER.progress(done, total));
           }
@@ -120,11 +133,13 @@ export default function ReleaseAll({ ready, textApproved, owner, onReleased, onR
             <button ref={cancelRef} type="button" onClick={() => setConfirming(false)} style={pill(color.textSecondary)}>{CONTROL.cancel}</button>
           </div>
         </div>
+      ) : off ? (
+        <Body size={14} tone={color.textTertiary}>{ROSTER.textNotApproved}</Body>
       ) : ready.length && !running ? (
         <Button variant="outline" height={TOUCH_MIN} onClick={() => setConfirming(true)}>{ROSTER.all(ready.length)}</Button>
       ) : null}
       {progress ? <div ref={statusRef} role="status" tabIndex={-1} style={{ outline: 'none', font: `400 14px/1.55 ${font.body}`, color: color.textSecondary }}>{progress}</div> : null}
-      {failed.map((f) => <div key={f} role="alert"><Body size={14} tone={color.error} style={{ overflowWrap: 'anywhere' }}>{f}</Body></div>)}
+      {failed.map((f) => <div key={f.athleteId} role="alert"><Body size={14} tone={color.error} style={{ overflowWrap: 'anywhere' }}>{f.line}</Body></div>)}
     </div>
   );
 }

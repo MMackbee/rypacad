@@ -24,11 +24,12 @@ async function mount(props = {}) {
   const root = createRoot(container);
   const onReleased = jest.fn();
   const onRefreshed = jest.fn();
-  await act(async () => { root.render(<ReleaseAll ready={READY} textApproved owner onReleased={onReleased} onRefreshed={onRefreshed} {...props} />); });
+  const show = (extra) => act(async () => { root.render(<ReleaseAll ready={READY} textApproved owner onReleased={onReleased} onRefreshed={onRefreshed} {...props} {...extra} />); });
+  await show();
   const labels = () => [...container.querySelectorAll('button')].map((b) => b.textContent);
   const click = (label) => act(async () => { [...container.querySelectorAll('button')].find((b) => b.textContent === label).click(); });
   const settle = (i, fail) => act(async () => { gates[i][fail ? 'reject' : 'resolve'](); });
-  return { container, labels, click, settle, onReleased, onRefreshed, text: () => container.textContent, unmount: () => act(async () => { root.unmount(); container.remove(); }) };
+  return { container, labels, click, settle, onReleased, onRefreshed, rerender: show, text: () => container.textContent, unmount: () => act(async () => { root.unmount(); container.remove(); }) };
 }
 
 beforeEach(() => {
@@ -168,5 +169,56 @@ test('Yes tapped twice before the first run has settled starts one run only: eac
   expect(mockRelease.mock.calls.map((c) => c[0])).toEqual([['a1', 'a2'], ['a3']]); // each household's write happened once
   expect(r.onReleased).toHaveBeenCalledTimes(2);
   expect(r.labels()).toEqual(['Release all ready (3)']);
+  await r.unmount();
+});
+
+test("round 5, fix 10: a refusal listed after a run is removed when that athlete's row changes state; the others stay", async () => {
+  mockRelease.mockImplementation(async () => { throw new Error('refused'); });
+  mockExplain.mockImplementation(async (id) => ({ marks: { parallax: true, fitness: id === 'a3' }, report: HID, textApproved: true }));
+  const states = { a1: 'Hidden · waiting on Fitness', a2: 'Hidden · waiting on Fitness', a3: 'Hidden · ready to release' };
+  const r = await mount({ rowStates: states });
+  await r.click('Release all ready (3)');
+  await r.click('Yes');
+  expect(r.text()).toContain('Ava Testwood: Fitness mark missing');
+  expect(r.text()).toContain('Bo Testwood: Fitness mark missing');
+  expect(r.text()).toContain('Cy Other: That did not save'); // a refusal with no reason found is listed too
+  expect(r.container.querySelectorAll('[role="alert"]')).toHaveLength(3);
+  await r.rerender({ rowStates: { ...states } }); // the same states: nothing is removed
+  expect(r.container.querySelectorAll('[role="alert"]')).toHaveLength(3);
+  await r.rerender({ rowStates: { ...states, a2: 'Hidden · ready to release' } }); // Bo's missing mark was ticked
+  expect(r.text()).not.toContain('Bo Testwood: Fitness mark missing');
+  expect(r.text()).toContain('Ava Testwood: Fitness mark missing');
+  expect(r.container.querySelectorAll('[role="alert"]')).toHaveLength(2);
+  expect(r.text()).toContain('Done. Released 0 of 3.');
+  await r.unmount();
+});
+
+test('round 5, fix 10: with no row states given a refusal stays (the control behaves as before)', async () => {
+  refuseA2();
+  mockExplain.mockResolvedValue({ marks: { parallax: true, fitness: false }, report: HID, textApproved: true });
+  const r = await mount();
+  await r.click('Release all ready (3)');
+  await r.click('Yes');
+  expect(r.text()).toContain('Bo Testwood: Fitness mark missing');
+  await r.rerender({});
+  expect(r.text()).toContain('Bo Testwood: Fitness mark missing');
+  await r.unmount();
+});
+
+test("round 5, fix 11: when the fresh reads after a run find the text not approved and the roster says so, the button is replaced by the off line; the run's result stays", async () => {
+  mockRelease.mockImplementation(async () => { throw new Error('refused'); });
+  mockExplain.mockResolvedValue({ marks: { parallax: true, fitness: true }, report: HID, textApproved: false });
+  const r = await mount();
+  await r.click('Release all ready (3)');
+  await r.click('Yes');
+  expect(r.labels()).toEqual(['Release all ready (3)']); // the roster has not been told yet
+  await r.rerender({ textApproved: false });
+  expect(r.labels()).toEqual([]);
+  expect(r.text()).toContain("Release all is off: the academy's text is not approved.");
+  expect(r.text()).toContain('Done. Released 0 of 3.');
+  expect(r.text()).toContain("Ava Testwood: The academy's text is not approved");
+  await r.rerender({ textApproved: true });
+  expect(r.labels()).toEqual(['Release all ready (3)']);
+  expect(r.text()).not.toContain('Release all is off');
   await r.unmount();
 });
