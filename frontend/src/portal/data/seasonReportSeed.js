@@ -34,11 +34,14 @@ const content = (n) => ({
   writtenBy: 'Sample Writer',
 });
 
+// Every seeded report was imported at this moment; a released one carries it as releasedRev (the moment it was released against).
+export const SEED_IMPORTED_AT = new Date('2026-11-30T15:00:00Z');
+
 /** The seed's reports by athlete id; the three states of the card. */
 export const SEED_REPORTS = {
-  jordan: { athleteId: 'jordan', status: 'released', releasedAt: new Date('2026-11-30T18:00:00Z'), releasedBy: 'owner', ...content(1) },
-  reese: { athleteId: 'reese', status: 'hidden', releasedAt: null, releasedBy: null, ...content(2) },
-  nico: { athleteId: 'nico', status: 'hidden', releasedAt: null, releasedBy: null, ...content(3) },
+  jordan: { athleteId: 'jordan', status: 'released', importedAt: SEED_IMPORTED_AT, releasedAt: new Date('2026-11-30T18:00:00Z'), releasedBy: 'owner', releasedRev: SEED_IMPORTED_AT, ...content(1) },
+  reese: { athleteId: 'reese', status: 'hidden', importedAt: SEED_IMPORTED_AT, releasedAt: null, releasedBy: null, releasedRev: null, ...content(2) },
+  nico: { athleteId: 'nico', status: 'hidden', importedAt: SEED_IMPORTED_AT, releasedAt: null, releasedBy: null, releasedRev: null, ...content(3) },
 };
 
 /** Which one-time marks the seed's athletes have (nico lacks Fitness). */

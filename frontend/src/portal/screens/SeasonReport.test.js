@@ -6,11 +6,13 @@
 const mockState = { value: null };
 const mockRelease = jest.fn(async () => {});
 const mockPull = jest.fn(async () => {});
+const mockRead = jest.fn(async () => null);
 jest.mock('../hooks/seasonReport', () => ({
   ...jest.requireActual('../hooks/seasonReport'),
   useSeasonReport: () => mockState.value,
   releaseReport: (...a) => mockRelease(...a),
   pullBackReport: (...a) => mockPull(...a),
+  readReport: (...a) => mockRead(...a),
 }));
 
 import React, { act } from 'react';
@@ -33,8 +35,10 @@ const TEXT = {
   numbers: 'SAMPLE TEXT: numbers words',
   closing: 'SAMPLE TEXT: closing words',
 };
+const REV = { seconds: 1764514800, nanoseconds: 123456000 };
+const REV2 = { seconds: 1764518400, nanoseconds: 654321000 };
 const REPORT = {
-  status: 'released', releasedAt: new Date('2026-12-02T18:00:00Z'),
+  importedAt: REV, status: 'released', releasedAt: new Date('2026-12-02T18:00:00Z'),
   ratings: { a1: 4, a2: null, a3: 5, a4: 1 }, focus: { a1: 'Sample focus', a2: null, a3: null, a4: null },
   notes: { enjoyed: 'Sample line one\nSample line two', swing: 'Sample swing', coach: null },
   predictedSpeed: 91.5, powerScore: 412, writtenBy: 'Sample Writer',
@@ -54,7 +58,7 @@ async function mount() {
 const buttons = (c) => [...c.querySelectorAll('button')].map((b) => b.textContent);
 const click = (c, label) => act(async () => { [...c.querySelectorAll('button')].find((b) => b.textContent === label).click(); });
 
-beforeEach(() => { mockRelease.mockClear(); mockPull.mockClear(); });
+beforeEach(() => { mockRelease.mockReset(); mockRelease.mockImplementation(async () => {}); mockPull.mockClear(); mockRead.mockReset(); mockRead.mockResolvedValue(null); });
 
 test('a family reads the released report: title, name, writer, notes with line breaks, areas, numbers, summary, closing', async () => {
   mockState.value = view();
@@ -179,7 +183,7 @@ test('only the owner sees the controls: Release behind a confirm, then the call'
   expect(mockRelease).not.toHaveBeenCalled();
   await click(r.container, 'Release to the family');
   await click(r.container, 'Yes');
-  expect(mockRelease).toHaveBeenCalledWith('ava', '2026-27-intake');
+  expect(mockRelease).toHaveBeenCalledWith('ava', REV, '2026-27-intake'); // the importedAt of the report on the page
   await r.unmount();
 });
 
@@ -372,4 +376,63 @@ test('round 5, fix 10: opening Pull back clears "Released."; opening Release cle
   expect(b.text()).not.toContain('Pulled back.');
   expect(b.text()).toContain('Pull this report back?');
   await b.unmount();
+});
+
+// ---- round 11: a release is bound to the report the owner was shown ----------------------------------------------
+
+const ownerView = (report, extra = {}) => view({ viewer: { uid: 'o', role: 'owner' }, staff: true, report, marks: { parallax: true, fitness: true }, ...extra });
+const HIDDEN = { ...REPORT, status: 'hidden', releasedAt: null };
+async function mountOwner(report) {
+  mockState.value = ownerView(report);
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  const show = () => act(async () => { root.render(<MemoryRouter><SeasonReport athleteId="ava" onBack={() => {}} /></MemoryRouter>); });
+  await show();
+  return { container, show, text: () => container.textContent, unmount: () => act(async () => { root.unmount(); container.remove(); }) };
+}
+const CHANGED = 'This report was changed by a new import after you opened it. Read it again, then release.';
+
+test('round 11: when the release is refused and a fresh read shows another importedAt, the page says the report changed, shows the new content, and releases nothing more', async () => {
+  mockRelease.mockRejectedValue(new Error('permission-denied'));
+  mockRead.mockResolvedValue({ ...HIDDEN, importedAt: REV2, notes: { ...HIDDEN.notes, enjoyed: 'SAMPLE: the corrected note' } });
+  const r = await mountOwner(HIDDEN);
+  await click(r.container, 'Release to the family');
+  await click(r.container, 'Yes');
+  expect(mockRelease).toHaveBeenCalledTimes(1);
+  expect(mockRelease).toHaveBeenCalledWith('ava', REV, '2026-27-intake');
+  expect(mockRead).toHaveBeenCalledWith('ava', '2026-27-intake', true); // one fresh staff read
+  expect(r.text()).toContain(CHANGED);
+  expect(r.text()).not.toContain('That did not save');
+  // The page reloads (the hook's data changes); nothing releases the new revision on its own.
+  mockState.value = ownerView({ ...HIDDEN, importedAt: REV2, notes: { ...HIDDEN.notes, enjoyed: 'SAMPLE: the corrected note' } });
+  await r.show();
+  expect(r.text()).toContain('SAMPLE: the corrected note');
+  expect(r.text()).toContain(CHANGED);
+  expect(mockRelease).toHaveBeenCalledTimes(1);
+  // The owner presses Release and confirms again: the new revision goes, and the line clears when the question opens.
+  await click(r.container, 'Release to the family');
+  expect(r.text()).not.toContain(CHANGED);
+  await click(r.container, 'Yes');
+  expect(mockRelease).toHaveBeenCalledTimes(2);
+  expect(mockRelease).toHaveBeenLastCalledWith('ava', REV2, '2026-27-intake');
+  await r.unmount();
+});
+
+test('round 11: a refused release whose fresh read shows the same importedAt, or no fresh read at all, is the ordinary "did not save"', async () => {
+  mockRelease.mockRejectedValue(new Error('offline'));
+  mockRead.mockResolvedValue({ ...HIDDEN, importedAt: { ...REV } }); // the same moment, another object
+  const same = await mountOwner(HIDDEN);
+  await click(same.container, 'Release to the family');
+  await click(same.container, 'Yes');
+  expect(same.text()).toContain('That did not save. Check your connection and try again.');
+  expect(same.text()).not.toContain(CHANGED);
+  await same.unmount();
+  mockRead.mockRejectedValue(new Error('offline'));
+  const off = await mountOwner(HIDDEN);
+  await click(off.container, 'Release to the family');
+  await click(off.container, 'Yes');
+  expect(off.text()).toContain('That did not save. Check your connection and try again.');
+  expect(off.text()).not.toContain(CHANGED);
+  await off.unmount();
 });

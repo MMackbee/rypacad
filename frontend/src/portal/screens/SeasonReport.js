@@ -5,11 +5,11 @@ import PhoneFrame from '../components/PhoneFrame';
 import { AreaCard, NumberTile, Paragraphs, Section, SummaryList } from '../components/report/ReportParts';
 import ReleaseControls from '../components/report/ReleaseControls';
 import { BackLink, Banner, Body, ErrorNotice, ScreenTitle } from '../components/Primitives';
-import { REPORT_KEY, pullBackReport, releaseReport, useSeasonReport } from '../hooks/seasonReport';
+import { REPORT_KEY, pullBackReport, readReport, releaseReport, useSeasonReport } from '../hooks/seasonReport';
 import { bump } from '../hooks/invalidate';
 import {
   AREA_KEYS, CONTROL, REPORT_ID, FAMILY_HEADING, FAMILY_NOT_AVAILABLE, FAMILY_PREPARING, LABEL, LOAD_ERROR, STAND_IN_TEXT, STATUS, STAFF_TEXT_MISSING, STAFF_TEXT_UNAPPROVED, isReport, staffLine,
-  summaryRows, textComplete, textUsable,
+  revChanged, summaryRows, textComplete, textUsable,
 } from '../data/seasonReport';
 
 const col = { padding: '0 22px 28px', display: 'flex', flexDirection: 'column', gap: 18, minWidth: 0 };
@@ -28,7 +28,22 @@ export default function SeasonReport({ bare = false, athleteId, reportId = REPOR
   const { data, loading, error } = useSeasonReport(athleteId, reportId);
   // The result line ("Released.", "Pulled back.") lives here: the page reloads its data after a write and the body below is rebuilt.
   const [notice, setNotice] = useState(null);
-  const onRelease = async () => { setNotice(null); await releaseReport(athleteId, reportId); setNotice(CONTROL.released); };
+  // A release names the importedAt of the report this page is showing. When it is refused and a fresh read shows another importedAt, the
+  // report was imported again after the page opened: say so and show the new content; the owner presses Release and confirms again.
+  const shownRev = data?.report?.importedAt;
+  const onRelease = async () => {
+    setNotice(null);
+    try {
+      await releaseReport(athleteId, shownRev, reportId);
+    } catch (err) {
+      const fresh = await readReport(athleteId, reportId, true).catch(() => null);
+      if (!fresh || !revChanged(shownRev, fresh.importedAt)) throw err;
+      setNotice(CONTROL.changedSinceOpened);
+      bump(REPORT_KEY);
+      return;
+    }
+    setNotice(CONTROL.released);
+  };
   const onPullBack = async () => { setNotice(null); await pullBackReport(athleteId, reportId); setNotice(CONTROL.pulledBack); };
   const onAsk = () => setNotice(null); // opening the next question clears the last result line
   const header = (

@@ -1,6 +1,6 @@
 import {
   AREA_KEYS, CARD, CONTROL, FAMILY_HEADING, REASON, SUMMARY_FOCUS, ROSTER, STAND_IN_TEXT, STAFF_HIDDEN, dateLabel, isReport, linkAllowed, paragraphs, ratingWords, releaseReasons, reportPath,
-  rosterLine, rosterReady, staffLine, summaryRows, textComplete, textUsable, STAFF_TEXT_UNAPPROVED,
+  revChanged, revKey, rosterLine, rosterReady, staffLine, summaryRows, textComplete, textUsable, STAFF_TEXT_UNAPPROVED,
 } from './seasonReport';
 
 const both = { parallax: true, fitness: true };
@@ -122,4 +122,19 @@ test('round 5, fix 2: textComplete is the whole shape without the approval; text
   expect(textComplete({ ...t, areas: [1, 2, 3].map(area) })).toBe(false);
   expect(textComplete(null)).toBe(false);
   expect(STAFF_TEXT_UNAPPROVED).toBe("The academy's text is loaded but not approved. Families cannot see this report until it is approved.");
+});
+
+test('round 11: a moment is compared whole: a Firestore timestamp, a Date and nothing read the same way; revChanged says a report was imported again', () => {
+  const ts = (s, n) => ({ seconds: s, nanoseconds: n, toMillis: () => s * 1000 + Math.floor(n / 1e6) });
+  expect(revKey(ts(1000, 5))).toBe(revKey(ts(1000, 5)));
+  expect(revKey(ts(1000, 5))).not.toBe(revKey(ts(1000, 6))); // one nanosecond apart is another import
+  expect(revKey(new Date(1500))).toBe(revKey(ts(1, 500000000)));
+  for (const nothing of [null, undefined, 'a time', 5, {}]) expect(revKey(nothing)).toBeNull();
+  expect(revChanged(ts(1, 1), ts(1, 1))).toBe(false);
+  expect(revChanged(ts(1, 1), ts(1, 2))).toBe(true);
+  expect(revChanged(ts(1, 1), new Date(5000))).toBe(true);
+  expect(revChanged(ts(1, 1), null)).toBe(true); // what was shown is gone
+  expect(revChanged(null, ts(1, 1))).toBe(false); // nothing was shown, nothing to compare
+  expect(CONTROL.changedSinceOpened).toBe('This report was changed by a new import after you opened it. Read it again, then release.');
+  expect(ROSTER.changed('Ava Testwood')).toBe('Ava Testwood: changed by a new import since this list loaded');
 });

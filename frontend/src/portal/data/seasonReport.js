@@ -52,6 +52,8 @@ export const CONTROL = {
   confirmPullBack: 'Pull this report back? The family will no longer see it.',
   released: 'Released.', pulledBack: 'Pulled back.',
   failed: 'That did not save. Check your connection and try again.',
+  // The report on the page was imported again after the owner opened it; the release was refused (round 11).
+  changedSinceOpened: 'This report was changed by a new import after you opened it. Read it again, then release.',
 };
 
 /** Cards. */
@@ -62,6 +64,7 @@ export const ROSTER = {
   ready: 'Hidden · ready to release', waiting: (what) => `Hidden · waiting on ${what}`, released: (dateLabel) => `Released ${dateLabel}`,
   filter: 'Report ready', all: (n) => `Release all ready (${n})`, confirmAll: (n) => `Release ${n} reports? Each family is emailed.`,
   progress: (i, n) => `Released ${i} of ${n}`, done: (i, n) => `Done. Released ${i} of ${n}.`,
+  changed: (name) => `${name}: changed by a new import since this list loaded`,
   reportLabel: (name, line) => `Intake report, ${name}: ${line}`, textNotApproved: "Release all is off: the academy's text is not approved.",
 };
 
@@ -115,6 +118,19 @@ export function summaryRows(report, text) {
     key: k, title: text?.areas?.[i]?.title ?? '', rating: ratingWords(report?.ratings?.[k]), focus: report?.focus?.[k] ?? null,
   }));
 }
+
+/**
+ * A report's revision is the moment it was imported (importedAt). A release names the revision the owner was shown, so
+ * two moments are compared whole: seconds and nanoseconds, whether they arrive as a Firestore timestamp or a Date.
+ * Null for anything that is not a moment.
+ */
+export function revKey(t) {
+  if (t instanceof Date) return Number.isNaN(t.getTime()) ? null : `${Math.floor(t.getTime() / 1000)}.${String((t.getTime() % 1000) * 1e6).padStart(9, '0')}`;
+  if (t && Number.isFinite(t.seconds) && Number.isFinite(t.nanoseconds)) return `${t.seconds}.${String(t.nanoseconds).padStart(9, '0')}`;
+  return null;
+}
+/** Was the report imported again since `shown` was read? Nothing shown means nothing to compare. */
+export const revChanged = (shown, fresh) => revKey(shown) !== null && revKey(shown) !== revKey(fresh);
 
 const toMs = (t) => (t && typeof t.toMillis === 'function' ? t.toMillis() : t instanceof Date ? t.getTime() : typeof t === 'string' ? Date.parse(t) : null);
 /** 'Nov 30' in the academy's time zone, or '' when there is no usable time. */

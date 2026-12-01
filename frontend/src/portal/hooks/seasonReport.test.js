@@ -106,33 +106,40 @@ test('useReports: one read per athlete, a failed one is that athlete\'s null', a
   await r.unmount();
 });
 
-test('release writes exactly status, releasedAt and releasedBy; pull back the same three', async () => {
-  await releaseReport('ava');
+const REV = { seconds: 1764514800, nanoseconds: 123456000 };
+
+test('release writes exactly status, releasedAt, releasedBy and releasedRev (the importedAt it was shown); pull back clears the same four', async () => {
+  await releaseReport('ava', REV);
   await pullBackReport('ava');
   expect(mockCalls).toEqual([
-    ['updateDoc', 'athletes/ava/seasonReports/2026-27-intake', { status: 'released', releasedAt: 'SERVER_TIME', releasedBy: 'u1' }],
-    ['updateDoc', 'athletes/ava/seasonReports/2026-27-intake', { status: 'hidden', releasedAt: null, releasedBy: null }],
+    ['updateDoc', 'athletes/ava/seasonReports/2026-27-intake', { status: 'released', releasedAt: 'SERVER_TIME', releasedBy: 'u1', releasedRev: REV }],
+    ['updateDoc', 'athletes/ava/seasonReports/2026-27-intake', { status: 'hidden', releasedAt: null, releasedBy: null, releasedRev: null }],
   ]);
-  for (const c of mockCalls) expect(Object.keys(c[2]).sort()).toEqual(['releasedAt', 'releasedBy', 'status']);
+  for (const c of mockCalls) expect(Object.keys(c[2]).sort()).toEqual(['releasedAt', 'releasedBy', 'releasedRev', 'status']);
 });
 
-test('release for a household is one batched write of the same three fields each', async () => {
-  await releaseReports(['ava', 'bo']);
+test('release for a household is one batched write of the same four fields each, every report with its own revision', async () => {
+  const revB = { seconds: 20, nanoseconds: 2 };
+  await releaseReports(['ava', 'bo'], { ava: REV, bo: revB });
   expect(mockCalls).toHaveLength(1);
   expect(mockCalls[0][0]).toBe('batch');
-  expect(mockCalls[0][1].map((o) => o[0])).toEqual(['athletes/ava/seasonReports/2026-27-intake', 'athletes/bo/seasonReports/2026-27-intake']);
-  for (const o of mockCalls[0][1]) expect(Object.keys(o[1]).sort()).toEqual(['releasedAt', 'releasedBy', 'status']);
+  expect(mockCalls[0][1].map((o) => [o[0], o[1].releasedRev])).toEqual([['athletes/ava/seasonReports/2026-27-intake', REV], ['athletes/bo/seasonReports/2026-27-intake', revB]]);
+  for (const o of mockCalls[0][1]) expect(Object.keys(o[1]).sort()).toEqual(['releasedAt', 'releasedBy', 'releasedRev', 'status']);
 });
 
 test('seed mode serves the seed with no call; release flips it in this session only', async () => {
   mockLive.value = false;
   const r = await mountHook(() => useSeasonReport('reese'));
   expect(r.result.current.data).toMatchObject({ staff: true, report: { status: 'hidden' }, text: { approved: true } });
-  await releaseReport('reese');
+  await releaseReport('reese', r.result.current.data.report.importedAt); // the seeded report names its own moment
   await pullBackReport('reese');
   const cards = await mountHook(() => useReports(['jordan', 'reese']));
   expect(cards.result.current.data.jordan.status).toBe('released');
   expect(cards.result.current.data.reese.status).toBe('hidden');
+  // Every seeded report carries the moment it was imported, so seed mode can release it against that moment; a released one carries it as releasedRev.
+  for (const id of ['jordan', 'reese']) expect(cards.result.current.data[id].importedAt).toBeInstanceOf(Date);
+  expect(cards.result.current.data.jordan.releasedRev).toBe(cards.result.current.data.jordan.importedAt);
+  expect(cards.result.current.data.reese.releasedRev).toBeNull();
   expect(mockCalls).toEqual([]);
   await r.unmount();
   await cards.unmount();
@@ -180,4 +187,11 @@ test('round 5, review 1: when only one mark read fails and the others succeed, r
   await expect(readReleaseState('ava')).rejects.toBeTruthy();
   mockDocs.failOn = null;
   expect((await readReleaseState('ava')).marks).toEqual({ parallax: true, fitness: true });
+});
+
+test('round 11: a release with no importedAt to name is refused before any write, one at a time and in a batch', async () => {
+  for (const none of [undefined, null]) await expect(releaseReport('ava', none)).rejects.toThrow(/importedAt/);
+  await expect(releaseReports(['ava', 'bo'], { ava: REV })).rejects.toThrow(/importedAt/);
+  await expect(releaseReports(['ava'])).rejects.toThrow(/importedAt/);
+  expect(mockCalls).toEqual([]);
 });

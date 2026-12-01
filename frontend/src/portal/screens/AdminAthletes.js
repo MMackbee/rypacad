@@ -163,7 +163,7 @@ export default function AdminAthletes({ bare = false, role = 'owner', onBack, on
               {countLine({ rows, shown, marks, reports })}
             </div>
             <ReleaseAll
-              ready={readyRows.map((r) => ({ athleteId: r.athleteId, householdId: r.householdId, name: r.name }))}
+              ready={readyRows.map((r) => ({ athleteId: r.athleteId, householdId: r.householdId, name: r.name, rev: reports?.[r.athleteId]?.importedAt }))}
               textApproved={textApproved}
               owner={canTick}
               onReleased={(ids) => setReleasedNow((o) => ({ ...o, ...Object.fromEntries(ids.map((id) => [id, new Date()])) }))}

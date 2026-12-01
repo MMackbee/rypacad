@@ -11,10 +11,12 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import ReleaseAll from './ReleaseAll';
 
+const rev = (n) => ({ seconds: 1764514800 + n, nanoseconds: n });
+// Every report was imported at the same moment unless a test says otherwise: the fresh reads below carry it too.
 const READY = [
-  { athleteId: 'a1', householdId: 'h1', name: 'Ava Testwood' },
-  { athleteId: 'a2', householdId: 'h1', name: 'Bo Testwood' },
-  { athleteId: 'a3', householdId: 'h2', name: 'Cy Other' },
+  { athleteId: 'a1', householdId: 'h1', name: 'Ava Testwood', rev: rev(1) },
+  { athleteId: 'a2', householdId: 'h1', name: 'Bo Testwood', rev: rev(1) },
+  { athleteId: 'a3', householdId: 'h2', name: 'Cy Other', rev: rev(1) },
 ];
 let gates;
 
@@ -59,8 +61,8 @@ test('while a run is going the button is replaced by the running count, with no 
   await r.unmount();
 });
 
-const REL = { status: 'released' };
-const HID = { status: 'hidden' };
+const REL = { status: 'released', importedAt: rev(1) };
+const HID = { status: 'hidden', importedAt: rev(1) };
 // The batch of the first household is refused; a1 goes alone, a2 is refused alone; a3 goes.
 const refuseA2 = () => mockRelease.mockImplementation(async (ids) => { if (ids.length > 1 || ids[0] === 'a2') throw new Error('refused'); });
 
@@ -220,5 +222,49 @@ test("round 5, fix 11: when the fresh reads after a run find the text not approv
   await r.rerender({ textApproved: true });
   expect(r.labels()).toEqual(['Release all ready (3)']);
   expect(r.text()).not.toContain('Release all is off');
+  await r.unmount();
+});
+
+// ---- round 11: each report is released against the importedAt the roster loaded ----------------------------------
+
+test('round 11: every write names the revision the list loaded, a household batch and the one-at-a-time retry alike', async () => {
+  refuseA2();
+  mockExplain.mockResolvedValue({ marks: { parallax: true, fitness: false }, report: { ...HID, importedAt: rev(2) }, textApproved: true });
+  const r = await mount({ ready: READY.map((x, i) => ({ ...x, rev: rev(i + 1) })) });
+  await r.click('Release all ready (3)');
+  await r.click('Yes');
+  expect(mockRelease.mock.calls.map((c) => [c[0], c[1]])).toEqual([
+    [['a1', 'a2'], { a1: rev(1), a2: rev(2) }],
+    [['a1'], { a1: rev(1) }],
+    [['a2'], { a2: rev(2) }],
+    [['a3'], { a3: rev(3) }],
+  ]);
+  await r.unmount();
+});
+
+test('round 11: a report imported again since the list loaded is not released: it is listed as changed, its row is refreshed, and the others still go', async () => {
+  mockRelease.mockImplementation(async (ids) => { if (ids.includes('a2')) throw new Error('refused'); });
+  const fresh = { marks: { parallax: true, fitness: true }, report: { ...HID, importedAt: rev(99) }, textApproved: true };
+  mockExplain.mockResolvedValue(fresh);
+  const r = await mount();
+  await r.click('Release all ready (3)');
+  await r.click('Yes');
+  expect(r.text()).toContain('Bo Testwood: changed by a new import since this list loaded');
+  expect(r.text()).not.toContain('Bo Testwood: That did not save');
+  expect(r.text()).toContain('Done. Released 2 of 3.');
+  expect(r.onReleased.mock.calls.map((c) => c[0])).toEqual([['a1'], ['a3']]);
+  expect(r.onRefreshed).toHaveBeenCalledWith('a2', fresh); // the roster takes the new report: its next run carries the new revision
+  expect(mockRelease.mock.calls.filter((c) => c[0].includes('a2')).map((c) => c[0])).toEqual([['a1', 'a2'], ['a2']]); // the same old revision is never sent again
+  await r.unmount();
+});
+
+test('round 11: a refusal for another reason is still explained by its reason, and a changed report is not mistaken for one', async () => {
+  mockRelease.mockImplementation(async (ids) => { if (ids.includes('a2')) throw new Error('refused'); });
+  mockExplain.mockResolvedValue({ marks: { parallax: true, fitness: false }, report: HID, textApproved: true });
+  const r = await mount();
+  await r.click('Release all ready (3)');
+  await r.click('Yes');
+  expect(r.text()).toContain('Bo Testwood: Fitness mark missing');
+  expect(r.text()).not.toContain('changed by a new import');
   await r.unmount();
 });

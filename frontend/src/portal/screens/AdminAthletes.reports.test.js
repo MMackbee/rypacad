@@ -166,3 +166,19 @@ test("round 5, fix 10: ticking the mark a refusal named removes that refusal fro
   expect([...r.container.querySelectorAll('[data-roster-report]')].map((n) => n.textContent)[1]).toBe('Hidden · ready to release');
   await r.unmount();
 });
+
+test('round 11: Release all carries the importedAt each report had when the roster loaded', async () => {
+  const revAda = { seconds: 1764514800, nanoseconds: 111000 };
+  const revBo = { seconds: 1764514900, nanoseconds: 222000 };
+  withReports({ 'a-ada': { ...READY, importedAt: revAda }, 'a-bo': { ...READY, importedAt: revBo } });
+  mockRoster.data.marks['a-bo'] = { parallaxIntake: mark('Luke'), fitnessAssessment: mark('Pat', 'u-owner') };
+  mockRelease.mockReset();
+  mockRelease.mockImplementation(async () => {});
+  const r = await screen();
+  await r.click('Release all ready (2)');
+  await r.click('Yes');
+  expect(mockRelease).toHaveBeenCalledTimes(1);
+  expect(mockRelease.mock.calls[0][0]).toEqual(['a-ada', 'a-bo']);
+  expect(mockRelease.mock.calls[0][1]).toEqual({ 'a-ada': revAda, 'a-bo': revBo });
+  await r.unmount();
+});

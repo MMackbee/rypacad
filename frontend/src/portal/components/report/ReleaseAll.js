@@ -3,7 +3,7 @@ import { TOUCH_MIN, color, font, radius } from '../../tokens';
 import Button from '../Button';
 import { Body } from '../Primitives';
 import { readReleaseState, releaseReports } from '../../hooks/seasonReport';
-import { CONTROL, ROSTER, releaseReasons } from '../../data/seasonReport';
+import { CONTROL, ROSTER, releaseReasons, revChanged } from '../../data/seasonReport';
 
 const NO_STATES = {};
 
@@ -22,14 +22,18 @@ export function groupByHousehold(ready) {
   return [...groups.values()];
 }
 
+const revsOf = (list) => Object.fromEntries(list.map((r) => [r.athleteId, r.rev]));
+
 /**
- * Why one report that is still refused cannot be released, from fresh reads: "<Name>: <real reason>". When the reads
+ * Why one report that is still refused cannot be released, from fresh reads: "<Name>: <real reason>". A report whose importedAt is no
+ * longer the one the list loaded (it was imported again) is said to have changed, whatever else is the matter with it. When the reads
  * fail too, the connection wording; the roster is told what was read so the athlete's row follows.
  */
 async function explain(r, onRefreshed) {
   try {
     const state = await readReleaseState(r.athleteId);
     if (onRefreshed) onRefreshed(r.athleteId, state);
+    if (revChanged(r.rev, state.report?.importedAt)) return ROSTER.changed(r.name);
     const reasons = releaseReasons({ report: state.report, marks: state.marks, textApproved: state.textApproved });
     return `${r.name}: ${reasons.length ? reasons.join(', ') : CONTROL.failed}`;
   } catch (err) {
@@ -53,8 +57,9 @@ async function explain(r, onRefreshed) {
  * finished run's result stays beneath it. A listed refusal goes away when that
  * athlete's entry in `rowStates` (the line the row shows) changes. While a run is
  * going the control is replaced by the running count and cannot start a second
- * run. Ops sees neither.
- * @param {{ready: Array<{athleteId: string, householdId: ?string, name: string}>, textApproved: ?boolean,
+ * run. Ops sees neither. Each report is released against the importedAt the roster loaded (`rev`): a report imported again since is not
+ * released, it is listed as changed and its row is refreshed, and the owner starts a new run to release it.
+ * @param {{ready: Array<{athleteId: string, householdId: ?string, name: string, rev: ?object}>, textApproved: ?boolean,
  *   owner: boolean, onReleased: (athleteIds: string[]) => void,
  *   onRefreshed: ?((athleteId: string, state: object) => void), rowStates: ?Object<string, ?string>}} props
  */
@@ -96,14 +101,14 @@ export default function ReleaseAll({ ready, textApproved, owner, onReleased, onR
     try {
       for (const group of groups) {
         try {
-          await releaseReports(group.map((r) => r.athleteId));
+          await releaseReports(group.map((r) => r.athleteId), revsOf(group));
           done += group.length;
           onReleased(group.map((r) => r.athleteId));
         } catch (err) {
           // One report with a problem must not hold back its sibling: try each alone.
           for (const r of group) {
             try {
-              await releaseReports([r.athleteId]);
+              await releaseReports([r.athleteId], revsOf([r]));
               done += 1;
               onReleased([r.athleteId]);
             } catch (alone) {

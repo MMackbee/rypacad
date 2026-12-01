@@ -1650,6 +1650,8 @@ function buildDocs(portal) {
   // Intake reports (hq card 42, 2026-11-30), every state the page and roster show, for the made-up
   // Whitfield athletes: jordan released (both marks), reese hidden and ready (both marks), nico hidden
   // with the Fitness mark missing; and the sample text, approved. All SAMPLE wording, nothing real.
+  // A released report carries releasedRev, the importedAt it was released against (the rules require them equal).
+  const IMPORTED_AT = new Date();
   const reportsOf = (id, status) => new Map([['2026-27-intake', {
     athleteId: id,
     reportId: '2026-27-intake',
@@ -1660,9 +1662,10 @@ function buildDocs(portal) {
     predictedSpeed: 88.5,
     powerScore: 312,
     writtenBy: 'Sample Writer',
-    importedAt: new Date(),
+    importedAt: IMPORTED_AT,
     releasedAt: status === 'released' ? new Date() : null,
     releasedBy: status === 'released' ? 'owner' : null,
+    releasedRev: status === 'released' ? IMPORTED_AT : null,
   }]]);
   const marksOf = (id, both) => new Map([
     ['parallaxIntake', { athleteId: id, at: new Date(), by: 'owner', byName: 'Owner' }],

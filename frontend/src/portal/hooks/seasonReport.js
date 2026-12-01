@@ -10,7 +10,9 @@
  * no collection-group query. The text is one getDoc of reportTexts/{id}.
  *
  * Writes (the owner only, by the rules): release and pull back are one
- * updateDoc each with exactly status, releasedAt and releasedBy. Seed mode
+ * updateDoc each with exactly status, releasedAt, releasedBy and releasedRev: a release
+ * names the importedAt of the report the owner was shown (the rules require it to be
+ * the stored one), a pull back sets it null. Seed mode
  * (isLive() false) serves data/seasonReportSeed.js and makes no call.
  */
 import { collection, doc, getDoc, getDocs, query, serverTimestamp, updateDoc, where, writeBatch } from 'firebase/firestore';
@@ -130,28 +132,30 @@ const need = (v, what) => {
   if (!v) throw new LiveDataError(ERR.INVALID, `${what} is required.`);
 };
 
-/** The owner releases one report: exactly status, releasedAt and releasedBy. */
-export async function releaseReport(athleteId, reportId = REPORT_ID) {
+/** The owner releases one report: exactly status, releasedAt, releasedBy and releasedRev (the importedAt of the report he was shown). */
+export async function releaseReport(athleteId, rev, reportId = REPORT_ID) {
   need(athleteId, 'releaseReport: athleteId');
-  if (!isLive()) { seedPatch.set(athleteId, { status: STATUS.released, releasedAt: new Date(), releasedBy: 'owner' }); bump(REPORT_KEY); return; }
+  need(rev, 'releaseReport: the importedAt of the report that was shown');
+  if (!isLive()) { seedPatch.set(athleteId, { status: STATUS.released, releasedAt: new Date(), releasedBy: 'owner', releasedRev: rev }); bump(REPORT_KEY); return; }
   const user = requireUser();
   try {
-    await updateDoc(doc(db, 'athletes', athleteId, 'seasonReports', reportId), { status: STATUS.released, releasedAt: serverTimestamp(), releasedBy: user.uid });
+    await updateDoc(doc(db, 'athletes', athleteId, 'seasonReports', reportId), { status: STATUS.released, releasedAt: serverTimestamp(), releasedBy: user.uid, releasedRev: rev });
   } catch (err) {
     throw wrap(err, 'releaseReport');
   }
   bump(REPORT_KEY);
 }
 
-/** Several reports of one household in one batched write (Release all ready). */
-export async function releaseReports(athleteIds, reportId = REPORT_ID) {
+/** Several reports of one household in one batched write (Release all ready); `revs` maps each athlete id to the importedAt the list loaded. */
+export async function releaseReports(athleteIds, revs, reportId = REPORT_ID) {
   need(athleteIds && athleteIds.length, 'releaseReports: athleteIds');
-  if (!isLive()) { athleteIds.forEach((id) => seedPatch.set(id, { status: STATUS.released, releasedAt: new Date(), releasedBy: 'owner' })); bump(REPORT_KEY); return; }
+  for (const id of athleteIds) need(revs && revs[id], `releaseReports: the importedAt of ${id}'s report`);
+  if (!isLive()) { athleteIds.forEach((id) => seedPatch.set(id, { status: STATUS.released, releasedAt: new Date(), releasedBy: 'owner', releasedRev: revs[id] })); bump(REPORT_KEY); return; }
   const user = requireUser();
   try {
     const batch = writeBatch(db);
     for (const id of athleteIds) {
-      batch.update(doc(db, 'athletes', id, 'seasonReports', reportId), { status: STATUS.released, releasedAt: serverTimestamp(), releasedBy: user.uid });
+      batch.update(doc(db, 'athletes', id, 'seasonReports', reportId), { status: STATUS.released, releasedAt: serverTimestamp(), releasedBy: user.uid, releasedRev: revs[id] });
     }
     await batch.commit();
   } catch (err) {
@@ -163,10 +167,10 @@ export async function releaseReports(athleteIds, reportId = REPORT_ID) {
 /** The owner pulls a report back: hidden again, release fields cleared. */
 export async function pullBackReport(athleteId, reportId = REPORT_ID) {
   need(athleteId, 'pullBackReport: athleteId');
-  if (!isLive()) { seedPatch.set(athleteId, { status: STATUS.hidden, releasedAt: null, releasedBy: null }); bump(REPORT_KEY); return; }
+  if (!isLive()) { seedPatch.set(athleteId, { status: STATUS.hidden, releasedAt: null, releasedBy: null, releasedRev: null }); bump(REPORT_KEY); return; }
   requireUser();
   try {
-    await updateDoc(doc(db, 'athletes', athleteId, 'seasonReports', reportId), { status: STATUS.hidden, releasedAt: null, releasedBy: null });
+    await updateDoc(doc(db, 'athletes', athleteId, 'seasonReports', reportId), { status: STATUS.hidden, releasedAt: null, releasedBy: null, releasedRev: null });
   } catch (err) {
     throw wrap(err, 'pullBackReport');
   }
