@@ -57,40 +57,48 @@ function other(r, a) {
   return b;
 }
 
-// Words a person reads as a suffix that the old list leaves out.
-const MORE_SUFFIXES = ['jnr', 'snr', 'vi', 'vii', 'v', '5th', '1st', 'j.r.', 'jr/sr', 'esq', 'tbd'];
-// The family's surname words come from this pool; the last five are not valid ones (one letter, a digit, a lone symbol) and are dropped.
-const FAMILY_POOL = ['pike', 'stone', 'wren', 'parker', 'muñoz', 'αλφα', 'мира', 'lee', 'dot', 'al', 'o’brien', 'jr', 'senior', 'jnr', 'vi', 'p', 'x', '7', '2nd', '王'];
-const FAMILY_VALID = (w) => ((w.match(/\p{L}/gu) ?? []).length >= 2) && !/\d/.test(w);
-const VOCAB2 = [...VOCAB, ...MORE_SUFFIXES, ...FAMILY_POOL];
+// Words a person reads as a suffix that the old list leaves out (the last two are not suffixes: they are words that are not surnames either).
+const MORE_SUFFIXES = ['jnr', 'snr', 'vi', 'vii', 'v', 'x', '5th', '1st', 'j.r.', 'jr/sr'];
+const OTHER_WORDS = ['esq', 'tbd'];
+// A guardian's later words come from this pool: surnames, suffix words, initials, a digit, a lone symbol.
+const FAMILY_POOL = ['pike', 'stone', 'wren', 'parker', 'muñoz', 'αλφα', 'мира', 'lee', 'dot', 'al', 'o’brien', 'jr', 'senior', 'jnr', 'vi', 'p', 'x', '7', '2nd', '王', 'esq'];
+const VOCAB2 = [...VOCAB, ...MORE_SUFFIXES, ...OTHER_WORDS, ...FAMILY_POOL];
 const ALL_SUFFIXES = [...SUFFIX_WORDS, ...MORE_SUFFIXES];
+const letterCount = (w) => (w.match(/\p{L}/gu) ?? []).length;
 
 const sample = (r, list, n) => Array.from({ length: n }, () => pick(r, list));
 
-/** A household as the portal stores one: a guardian name (first name, then surname words) and a name that holds the word "family". */
+/**
+ * A household as the portal stores one: a guardian (none, one word, or a first name and then up to three more words: surnames, suffixes,
+ * initials), and a name that is often "<word> family" or carries a word such as "The" or "Household". The family's surname is worked
+ * out from the guardian's words alone, by the rule written in surnameFromWords.
+ */
 function householdOf(r) {
-  const fam = sample(r, FAMILY_POOL, Math.floor(r() * 4));
-  const cut = Math.floor(r() * (fam.length + 1));
-  const guardianWords = fam.slice(0, cut);
-  const nameWords = fam.slice(cut);
-  const given = r() < 0.2 ? pick(r, FAMILY_POOL) : 'dana'; // the guardian's first word is never a surname word, in the guardian name or in the household name
-  nameWords.splice(Math.floor(r() * (nameWords.length + 1)), 0, 'family');
   const k = r();
+  const given = r() < 0.2 ? pick(r, FAMILY_POOL) : 'dana';
+  const later = k < 0.15 ? [] : sample(r, FAMILY_POOL, 1 + Math.floor(r() * 3));
+  if (r() < 0.3) later.push(pick(r, ALL_SUFFIXES));
+  const guardianWords = [given, ...later];
+  const nameWords = [...sample(r, [...FAMILY_POOL, 'the', 'household', 'house'], Math.floor(r() * 3))];
+  nameWords.splice(Math.floor(r() * (nameWords.length + 1)), 0, r() < 0.8 ? 'family' : 'household');
   const household = {};
-  if (k < 0.9) household.guardian = { name: render(r, [given, ...guardianWords]) };
-  if (k < 0.1 || k > 0.2) household.name = render(r, nameWords);
-  const kept = [...(household.guardian ? guardianWords : []), ...(household.name ? nameWords.filter((w) => w !== 'family' && !(household.guardian && w === given)) : [])];
-  return { household, family: new Set(kept.filter(FAMILY_VALID)) };
+  if (k >= 0.05) household.guardian = { name: render(r, k < 0.1 ? [given] : guardianWords) };
+  if (r() < 0.9) household.name = render(r, nameWords);
+  const words = k < 0.05 ? [] : k < 0.1 ? [given] : guardianWords;
+  return { household, family: surnameFromWords(words) };
 }
 
-/** One side's words: a first name, 0 to 3 more words with the tail often suffix-like; sometimes a family word is put in after the first. */
+/** One side's words: a first name, 0 to 3 more words with the tail often suffix-like; often the family's surname and then suffix words are put in after the first. */
 function sideWords(r, family) {
   const out = [pick(r, VOCAB2)];
+  if (family && r() < 0.35) {
+    out.push(family, ...sample(r, ALL_SUFFIXES, Math.floor(r() * 3)));
+    return out;
+  }
   const more = Math.floor(r() * 4);
   for (let i = 0; i < more; i++) out.push(r() < 0.35 ? pick(r, ALL_SUFFIXES) : pick(r, VOCAB2));
-  const fam = [...family];
-  if (fam.length && r() < 0.7) {
-    out.splice(1 + Math.floor(r() * out.length), 0, pick(r, fam));
+  if (family && r() < 0.5) {
+    out.splice(1 + Math.floor(r() * out.length), 0, family);
     if (r() < 0.4) out.push(pick(r, ALL_SUFFIXES));
   }
   return out;
@@ -107,12 +115,21 @@ export function* namePairs(count, seed) {
 }
 
 /**
+ * The surname of a name, from its words alone: its last word after the first that is not one of the suffix words above, when that word has
+ * two or more letters and no digit; or null (a name of one word, a name whose words after the first are all suffixes, an initial, a number).
+ */
+export function surnameFromWords(words) {
+  let i = words.length - 1;
+  while (i >= 1 && ALL_SUFFIXES.includes(words[i])) i--;
+  if (i < 1) return null;
+  return letterCount(words[i]) >= 2 && !/\d/.test(words[i]) ? words[i] : null;
+}
+
+/**
  * The rule, written from the words alone: a pair may be verified only if the two word lists are equal, there are two or more words,
- * and some word after the first is one of the family's surname words with only words that are not the family's after it.
+ * the family has a surname (family, from the guardian's words), and the surname of the name itself is that word.
  */
 export function mayBeVerified(a, b, family) {
   if (a.length < 2 || a.length !== b.length || !a.every((w, i) => w === b[i])) return false;
-  let i = a.length - 1;
-  while (i >= 1 && !family.has(a[i])) i--;
-  return i >= 1;
+  return family !== null && surnameFromWords(a) === family;
 }

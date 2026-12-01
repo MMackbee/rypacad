@@ -70,8 +70,8 @@ test('item 1: a parent account beside a child login on the same email is used fo
 });
 
 test('item 2: nameGrade is verified, held or refused, from one function', () => {
-  assert.deepEqual(nameGrade('Sky Field', 'Sky Field', ['field']), { grade: 'verified' });
-  for (const cell of ['sky field', '  SKY   field ', 'Sky Field,', 'Sky "Field"']) assert.equal(nameGrade(cell, 'Sky Field', ['field']).grade, 'verified', cell);
+  assert.deepEqual(nameGrade('Sky Field', 'Sky Field', 'field'), { grade: 'verified' });
+  for (const cell of ['sky field', '  SKY   field ', 'Sky Field,', 'Sky "Field"']) assert.equal(nameGrade(cell, 'Sky Field', 'field').grade, 'verified', cell);
   assert.equal(nameGrade('Sky Lee Field', 'Sky Field').grade, 'held', 'a middle name on one side only is held');
   assert.equal(nameGrade('Sky Field Lee', 'Sky Field').grade, 'refused', 'a last word that is another surname is refused');
   for (const cell of ['Sky Moon', 'Sky Fi']) assert.equal(nameGrade(cell, 'Sky Field').grade, 'refused', cell);
@@ -108,12 +108,11 @@ const SKY = ['Sky Lee', 'mia@example.com'];
 // The words the plan prints under a held row: the athlete, the cell as typed and the email.
 const cw = (id, cell) => confirmWords(id, cell, 'mia@example.com');
 
-test('item 2: a verified row is written as before; a held row is not written, with or without --yes (the plan has no yes)', async () => {
+test('item 2: no row is written because its name matched: a whole-name row and a first-name row are both held', async () => {
   const plan = await planFor([SKY, ['Moss', 'mia@example.com']]);
-  assert.deepEqual(plan.accepted.map((a) => a.athlete.id), ['lee-sky']);
-  assert.deepEqual(plan.held.map((h) => [h.row.rowNumber, h.athlete.id, h.confirmed]), [[3, 'lee-moss', false]]);
+  assert.deepEqual(plan.accepted, []);
+  assert.deepEqual(plan.held.map((h) => [h.row.rowNumber, h.athlete.id, h.confirmed]), [[2, 'lee-sky', false], [3, 'lee-moss', false]]);
   assert.equal(plan.refusals.length, 0);
-  assert.equal(plan.accepted[0].confirmed, undefined);
 });
 
 test('item 2: held rows of every kind are listed; a surname that disagrees, or an initial that is not its first letter, is refused', async () => {
@@ -130,12 +129,11 @@ test('item 2: held rows of every kind are listed; a surname that disagrees, or a
 
 test('item 3: --confirm writes a held row, marked as confirmed; it applies to the resolved athlete only', async () => {
   const plan = await planFor([SKY, ['Moss', 'mia@example.com']], { confirm: new Set([cw('lee-moss', 'Moss')]) });
-  assert.deepEqual(plan.accepted.map((a) => [a.athlete.id, a.confirmed === true]), [['lee-sky', false], ['lee-moss', true]]);
-  assert.deepEqual(plan.held.filter((h) => !h.confirmed), []);
+  assert.deepEqual(plan.accepted.map((a) => [a.athlete.id, a.confirmed === true]), [['lee-moss', true]]);
+  assert.deepEqual(plan.held.filter((h) => !h.confirmed).map((h) => h.athlete.id), ['lee-sky']);
   assert.deepEqual(plan.unusedConfirms, []);
   const text = formatPlan(plan);
   assert.match(text, /row 3 .*confirmed by you/);
-  assert.doesNotMatch(text.split('\n').find((l) => /row 2 /.test(l)), /confirmed by you/);
   // Another athlete's id: that row stays held and the confirmation is unused; it never changes who the row resolves to.
   const other = await planFor([['Moss', 'mia@example.com']], { confirm: new Set([cw('lee-sky', 'Moss')]) });
   assert.deepEqual(other.accepted, []);
@@ -157,10 +155,10 @@ test('item 3: a confirmation never overrides a refusal, and applies only to a he
   assert.deepEqual(twice.accepted, []);
   assert.equal(twice.refusals.length, 2);
   assert.deepEqual(twice.unusedConfirms, [cw('lee-sky', 'Sky')]);
-  // A verified row's athlete id is not a held row: unused.
+  // A whole-name row is held too, so its own words are used and written.
   const verified = await planFor([SKY], { confirm: new Set([cw('lee-sky', 'Sky Lee')]) });
-  assert.deepEqual(verified.accepted.map((a) => a.confirmed), [undefined]);
-  assert.deepEqual(verified.unusedConfirms, [cw('lee-sky', 'Sky Lee')]);
+  assert.deepEqual(verified.accepted.map((a) => a.confirmed), [true]);
+  assert.deepEqual(verified.unusedConfirms, []);
   // The same with a stored released report that differs: refused, never written.
   const released = await planFor([['Sky', 'mia@example.com']], { confirm: new Set([cw('lee-sky', 'Sky')]), stored: new Map([['lee-sky', { status: 'released', ratings: { a1: 1 } }]]) });
   assert.deepEqual(released.accepted, []);
@@ -178,25 +176,23 @@ test('item 3: unusedConfirmMessage names the confirmations that matched nothing 
   assert.match(formatPlan(plan), /these confirmations matched nothing: stale-id/);
 });
 
-test('item 4: the plan lists what is held, with the id and the exact words to confirm; totals count held rows apart from refusals', async () => {
+test('item 4: the plan lists what is held, with how the names agree and one copyable line per row; totals count held rows apart from refusals', async () => {
   const plan = await planFor([SKY, ['Moss', 'mia@example.com'], ['Bare Lee', 'mia@example.com'], ['Zed Lee', 'mia@example.com']]);
   const text = formatPlan(plan);
-  assert.match(text, /Held for your confirmation \(not written\):/);
-  assert.match(text, /row 3 {2}sheet "Moss" {2}athlete Moss Lee, Lee family {2}family surname words: lee {2}id lee-moss\n {4}the Name cell has no surname/);
-  assert.match(text, /row 4 {2}sheet "Bare Lee" {2}athlete Bare, Lee family {2}family surname words: lee {2}id lee-bare\n {4}the athlete's record has no surname/);
+  assert.ok(text.includes('Held for your confirmation (not written).'));
+  assert.match(text, /row 3 {2}sheet "Moss" {2}athlete Moss Lee {2}guardian none on record {2}the Name cell has no surname/);
+  assert.match(text, /row 4 {2}sheet "Bare Lee" {2}athlete Bare {2}guardian none on record {2}the athlete's record has no surname/);
   assert.doesNotMatch(text, /To write all of the held rows/);
-  assert.match(text, new RegExp(`to write this row, add: --confirm ${cw('lee-moss', 'Moss')}\n`));
-  assert.match(text, new RegExp(`to write this row, add: --confirm ${cw('lee-bare', 'Bare Lee')}\n`));
-  assert.match(text, /Check each row against your sheet first/);
-  assert.match(text, /Totals: 1 to write, 2 held, 0 unchanged, 1 refused, 0 warnings, 0 not ready\./);
+  assert.ok(text.includes(`    ${cw('lee-moss', 'Moss')}  # row 3: "Moss" is Moss Lee (guardian none on record)`), 'the copyable line for Moss');
+  assert.ok(text.includes(`    ${cw('lee-bare', 'Bare Lee')}  # row 4: `), 'the copyable line for Bare');
+  assert.match(text, /A line accepts one row only/);
+  assert.match(text, /Totals: 0 confirmed, to be written; 3 held, waiting for confirmation; 1 refused; 0 unchanged; 0 warnings; 0 not ready./);
   assert.doesNotMatch(text, /Sample note/);
-  // Nothing held: no section.
-  assert.doesNotMatch(formatPlan(await planFor([SKY])), /Held for your/);
   // Once confirmed the section is gone, the row is written and marked.
-  const done = formatPlan(await planFor([SKY, ['Moss', 'mia@example.com'], ['Bare Lee', 'mia@example.com']], { confirm: new Set([cw('lee-moss', 'Moss'), cw('lee-bare', 'Bare Lee')]) }));
+  const done = formatPlan(await planFor([SKY, ['Moss', 'mia@example.com'], ['Bare Lee', 'mia@example.com']], { confirm: new Set([cw('lee-sky', 'Sky Lee'), cw('lee-moss', 'Moss'), cw('lee-bare', 'Bare Lee')]) }));
   assert.doesNotMatch(done, /Held for your/);
-  assert.match(done, /Totals: 3 to write, 0 held, /);
-  assert.equal((done.match(/confirmed by you/g) ?? []).length, 2);
+  assert.match(done, /Totals: 3 confirmed, to be written; 0 held, /);
+  assert.equal((done.match(/confirmed by you/g) ?? []).length, 3);
 });
 
 test('item 4: what the plan prints from a sheet or a record is shown with control characters made visible', async () => {

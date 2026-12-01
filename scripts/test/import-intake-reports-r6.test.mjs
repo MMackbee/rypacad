@@ -105,7 +105,8 @@ test('a short row is never ready and is counted among the rows not ready', async
   const fam = { 'b@example.com': { household: { id: 'h', name: 'Quill family' }, athletes: [{ id: 'z', name: 'Zed Quill' }] } };
   const plan = buildPlan({ rows, lookups: await lookupReadyRows(rows, async (e) => fam[e]), stored: new Map() });
   assert.equal(plan.notReady, 1);
-  assert.equal(plan.accepted.length, 1);
+  assert.equal(plan.accepted.length, 0, "a matching name is held until confirmed");
+  assert.equal(plan.held.length, 1);
   assert.match(formatPlan(plan), /not ready 1/);
 });
 

@@ -166,7 +166,8 @@ test('2,000 made-up rows: the plan is built in well under a second, and finds th
   const plan = buildPlan({ rows: read, lookups, stored: new Map() });
   const ms = Number(process.hrtime.bigint() - t0) / 1e6;
   console.log(`# plan of 2,000 rows: ${ms.toFixed(0)} ms`);
-  assert.equal(plan.accepted.length, 2000);
+  assert.equal(plan.accepted.length, 0);
+  assert.equal(plan.held.length, 2000, "every matched row is held until confirmed");
   assert.ok(ms < 1000, `the plan took ${ms.toFixed(0)} ms`);
   const w = plan.warnings.find((x) => x.rowNumber === 9); // the row of NAMES[7]
   assert.deepEqual(w.names, [NAMES[8], NAMES[1999]]);

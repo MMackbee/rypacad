@@ -26,8 +26,8 @@ test('fix 1: a one-letter last word on either side is held when it agrees with t
 });
 
 test('fix 1: a full surname that is the same word is verified; another surname is refused', () => {
-  assert.equal(nameGrade('Sky Parker', 'Sky Parker', ['parker']).grade, 'verified');
-  assert.equal(nameGrade('sky PARKER', 'Sky Parker', ['parker']).grade, 'verified');
+  assert.equal(nameGrade('Sky Parker', 'Sky Parker', 'parker').grade, 'verified');
+  assert.equal(nameGrade('sky PARKER', 'Sky Parker', 'parker').grade, 'verified');
   assert.equal(nameGrade('Sky Parks', 'Sky Parker').grade, 'refused');
 });
 
@@ -96,7 +96,8 @@ test('fix 2: the row keeps the email as typed (trimmed) and the plan prints it a
   assert.equal(rows[0].email, 'Bob.Fry@Example.com');
   const lookups = await lookupReadyRows(rows, familyFor);
   const plan = buildPlan({ rows, lookups, stored: new Map(), allowTestFamily: false, confirm: new Set() });
-  assert.equal(plan.accepted.length, 1);
+  assert.equal(plan.accepted.length, 0, "a matching name is held, never written");
+  assert.equal(plan.held.length, 1);
   const lower = rowsOf([['Max Fry', 'bob.fry@example.com']]);
   const refused = buildPlan({ rows: lower, lookups: await lookupReadyRows(lower, familyFor), stored: new Map(), allowTestFamily: false, confirm: new Set() });
   assert.match(formatPlan(refused), /no parent account has the sign-in email bob\.fry@example\.com \(the match is exact/);

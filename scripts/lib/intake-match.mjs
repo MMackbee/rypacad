@@ -36,22 +36,26 @@ export const confirmCode = (athleteId, nameCell, email) => createHash('sha256')
 /** Pure: the exact words of a --confirm for one held row: <athleteId>:<code>. */
 export const confirmWords = (athleteId, nameCell, email) => `${athleteId}:${confirmCode(athleteId, nameCell, email)}`;
 
-/**
- * Pure: the family's surname words, from the household record: every word of guardian.name after its first word and every word of the
- * household's name other than "family" and the guardian's first word (functions/portal/family.js householdNameFor writes "<last word of the guardian> family"), each made
- * comparable as the names are, keeping words of two or more letters that hold no digit. An adult who signed up for themselves is their own household's guardian.
- */
-export function familySurnameWords(household) {
-  const [given, ...after] = comparableWords(household?.guardian?.name);
-  const words = [...after, ...comparableWords(household?.name).filter((w) => w !== 'family' && w !== given)];
-  return [...new Set(words)].filter((w) => lettersIn(w) >= 2 && !/\p{N}/u.test(w));
-}
-
 const ORDINAL = /^\d+(?:st|nd|rd|th)$/;
 const ROMAN = /^(?=[ivx])x{0,2}(?:ix|iv|v?i{0,3})$/;
-/** Pure: a comparable word that reads as a generational suffix in any spelling (jr, jnr, sr, snr, j.r., jr/sr, ii to xx, 1st, 5th). Only the wording of a hold uses it, never a grade. */
+/** Pure: a comparable word that reads as a generational suffix in any spelling (jr, jnr, sr, snr, j.r., jr/sr, ii to xx, 1st, 5th). */
 const suffixLike = (w) => SUFFIXES.has(w) || /^(?:jn?r|sn?r)$/.test(w.replace(/\./g, '')) || ROMAN.test(w) || ORDINAL.test(w)
   || (/[/&,]/.test(w) && w.split(/[/&,]/).filter(Boolean).every(suffixLike));
+
+/** Pure: the surname of a name: its last word after the first that is not suffix-like, when that word has two or more letters and no digit; otherwise null. */
+export function surnameOfName(name) {
+  const w = comparableWords(name);
+  let i = w.length - 1;
+  while (i >= 1 && suffixLike(w[i])) i--;
+  return i >= 1 && lettersIn(w[i]) >= 2 && !/\p{N}/u.test(w[i]) ? w[i] : null;
+}
+
+/**
+ * Pure: the family's surname, one comparable word, from the guardian's name on the household record (the household's own name is not read),
+ * or null when that name has none. An adult who signed up for themselves is their own household's guardian. It only words the advice shown
+ * beside a held row; it decides nothing.
+ */
+export const familySurname = (household) => surnameOfName(household?.guardian?.name);
 
 /** Pure: how a comparable name stands at the surname: 'none' (one word), 'suffix' (only suffix words after the first word), or its last word before any suffix: 'real', 'initial' (one letter) or 'weak' (no letter). */
 function surnameOf(words) {
@@ -65,29 +69,24 @@ function surnameOf(words) {
 }
 
 /**
- * Pure: how the sheet's Name cell stands against the athlete found for the row's email. Both names are first made comparable
- * (comparableWords). One definition of each grade:
- * verified: the two are the same list of words, two or more of them, each side has a real surname (defined below), and the name ends with
- *   the family's surname as the household record on the portal has it (familySurnameWords, passed in as familyWords): a family word after the
- *   first word, with only words that are not the family's after it. A word is a surname because the family's record carries it. Nothing else.
+ * Pure: how the sheet's Name cell stands against the athlete found for the row's email, as advice for the owner: no grade writes a row.
+ * Both names are first made comparable (comparableWords). One definition of each grade:
+ * verified: the two are the same list of words, two or more of them, each side has a real surname (defined below), and the surname of that
+ *   whole name (surnameOfName) is the family's surname (familySurname, passed in).
  * refused: both have a real surname and the surnames differ; or one side gives only an initial for the surname and it is not the first
  *   letter of the other side's surname (or initial). A real surname is the last word once generational suffix words
  *   (jr, sr, junior, senior, ii, iii, iv, 2nd, 3rd, 4th) are set aside, when it has two or more letters and is not the first word.
  * held: every other case (the first name is all that was matched): a one-word cell, an initial on either side, a suffix where a
  *   surname should be, the same surname with other words different, a record with no surname. The reason says what differs.
- *   A held row is written only on a deliberate --confirm.
  * @return {{grade: 'verified'|'held'|'refused', why?: string}}
  */
-export function nameGrade(cell, athleteName, familyWords = []) {
+export function nameGrade(cell, athleteName, family = null) {
   const c = comparableWords(cell);
   const a = comparableWords(athleteName);
   const sheet = surnameOf(c);
   const rec = surnameOf(a);
   const same = c.length >= 2 && c.length === a.length && c.every((w, i) => w === a[i]);
-  const family = new Set(familyWords);
-  let s = c.length - 1; // the last word that is the family's surname, with only words that are not after it
-  while (s >= 1 && !family.has(c[s])) s--;
-  if (same && s >= 1 && sheet.kind === 'real' && rec.kind === 'real') return { grade: 'verified' };
+  if (same && family && surnameOfName(athleteName) === family && sheet.kind === 'real' && rec.kind === 'real') return { grade: 'verified' };
   if (sheet.kind === 'real' && rec.kind === 'real' && sheet.last !== rec.last) return { grade: 'refused' };
   const wrongInitial = (side, other, who, whose) => (side.kind === 'initial' && (other.kind === 'real' || other.kind === 'initial') && side.last !== [...other.last][0]
     ? { grade: 'refused', why: `${who} gives only the initial "${side.last.toUpperCase()}" for the surname, which is not the first letter of ${whose} surname` } : null);
@@ -176,4 +175,30 @@ export async function resolveFamily(email, users, io) {
   const own = [...new Map(quals.filter((q) => q.athlete).map((q) => [q.athlete.id, q.athlete])).values()];
   const athletes = quals.some((q) => q.kind === 'parent') ? await io.athletesOf(ids[0]) : own;
   return { household: { ...household, id: ids[0] }, athletes };
+}
+
+/**
+ * Pure: the confirmations in a text file, one `<athleteId>:<code>` per line. Blank lines and lines that start with `#` are ignored; on any other
+ * line everything from the first ` #` (a space or tab, then #) to the end is a note and is ignored; what remains must be one confirmation.
+ * The same confirmation twice is one. A malformed line refuses the whole file, naming its number.
+ * @return {{confirm: string[]}|{error: string}}
+ */
+export function parseConfirmFile(text) {
+  const found = new Set();
+  const all = String(text ?? '');
+  const lines = (all.charCodeAt(0) === 0xFEFF ? all.slice(1) : all).split(/\r\n|\n|\r/); // a leading byte-order mark is not part of the first line
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line || line.startsWith('#')) continue;
+    const words = line.replace(/\s#.*$/, '').trim();
+    if (!/^[^\s:#]+:[0-9a-f]{8}$/.test(words)) return { error: `Line ${i + 1} of the confirmations file is not one confirmation (<athleteId>:<code>, then an optional note after " #"). Nothing was read or written.` };
+    found.add(words);
+  }
+  return { confirm: [...found] };
+}
+
+/** Pure: how the names agree, in plain words, as advice beside a held row: the grade's reason, and the family surname it was compared with. It decides nothing. */
+export function nameAdvice(grade, family) {
+  const base = grade.grade === 'verified' ? "the sheet's name is the portal's whole name and its surname is the family's" : grade.why;
+  return `${base}; ${family ? `family surname: ${family}` : "the family's record gives no surname"}`;
 }

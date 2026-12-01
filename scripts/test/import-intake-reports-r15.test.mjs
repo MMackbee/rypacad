@@ -18,7 +18,7 @@ const TABLE = [
 
 test('item 1: a pair that is the same words with no surname, only a suffix, is held', () => {
   for (const [cell, record, grade, why] of TABLE) {
-    const g = nameGrade(cell, record, ['pike']);
+    const g = nameGrade(cell, record, 'pike');
     assert.equal(g.grade, grade, `"${cell}" against "${record}"`);
     if (why) assert.ok(g.why.includes(why), `"${cell}" against "${record}": "${g.why}" holds "${why}"`);
   }

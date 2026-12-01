@@ -44,12 +44,12 @@ test('item 1: the plan prints, under each held row, the exact words for that row
   const plan = await planFor([['Kit', PAT], ['Sky L.', PAT]]);
   const text = formatPlan(plan);
   const lines = text.split('\n');
-  const at = lines.findIndex((l) => /row 2 {2}sheet "Kit"/.test(l));
-  assert.match(lines[at + 2], new RegExp(`^ {4}to write this row, add: --confirm lark-kit:${confirmCode('lark-kit', 'Kit', PAT)}$`));
-  const at2 = lines.findIndex((l) => /row 3 {2}sheet "Sky L\."/.test(l));
-  assert.match(lines[at2 + 2], new RegExp(`--confirm lark-sky:${confirmCode('lark-sky', 'Sky L.', PAT)}$`));
+  const at = lines.findIndex((l) => l.startsWith('  row 2  sheet "Kit"'));
+  assert.ok(lines[at + 1].startsWith(`    lark-kit:${confirmCode('lark-kit', 'Kit', PAT)}  # row 2: `), lines[at + 1]);
+  const at2 = lines.findIndex((l) => l.startsWith('  row 3  sheet "Sky L."'));
+  assert.ok(lines[at2 + 1].startsWith(`    lark-sky:${confirmCode('lark-sky', 'Sky L.', PAT)}  # row 3: `), lines[at2 + 1]);
   assert.doesNotMatch(text, /To write all of the held rows/);
-  assert.equal((text.match(/--confirm /g) ?? []).length, 2, 'one line per held row and nothing else');
+  assert.equal(lines.filter((l) => /^ {4}\S+:[0-9a-f]{8} {2}# /.test(l)).length, 2, 'one line per held row and nothing else');
 });
 
 test('item 1: the words of one row write that row only', async () => {
@@ -69,7 +69,7 @@ test('item 1: no code, a wrong code, another row\'s code and a row that is not h
   };
   for (const [label, words] of Object.entries(cases)) {
     const plan = await planFor([['Kit', PAT], ['Dee O\'Brien', PAT]], new Set([words]));
-    assert.deepEqual(plan.accepted.map((a) => a.athlete.id), ['lark-obrien'], `${label}: only the verified row is written`);
+    assert.deepEqual(plan.accepted, [], `${label}: nothing is written`);
     assert.deepEqual(plan.unusedConfirms, [words], label);
     assert.match(stopBeforeWrite(plan, { yes: true }), /^Nothing was written\. Not used:/, label);
   }
@@ -103,10 +103,10 @@ test('item 1: --confirm takes one <athleteId>:<code> per held row; the parser ac
 test('item 2: the plan\'s "would write" line and the run\'s written line carry "confirmed by you" and the reason', async () => {
   const plan = await planFor([['Sky L.', PAT]], new Set([confirmWords('lark-sky', 'Sky L.', PAT)]));
   const text = formatPlan(plan);
-  assert.match(text, /row 2 {2}sheet "Sky L\." {2}athlete Sky Lark, Lark family {2}new {2}\(.*\) {2}confirmed by you \(held because the Name cell gives only the initial "L" for the surname\)/);
+  assert.match(text, /row 2 {2}sheet "Sky L\." {2}athlete Sky Lark, Lark family {2}new {2}\(.*\) {2}confirmed by you \(held because the Name cell gives only the initial "L" for the surname; family surname: o'brien\)/);
   assert.doesNotMatch(text, /Held for your confirmation/);
   const line = report.writtenLine(plan.accepted[0]);
-  assert.equal(line, '  row 2  sheet "Sky L."  athlete Sky Lark, Lark family  written, confirmed by you (held because the Name cell gives only the initial "L" for the surname)');
+  assert.equal(line, '  row 2  sheet "Sky L."  athlete Sky Lark, Lark family  written, confirmed by you (held because the Name cell gives only the initial "L" for the surname; family surname: o' + "'" + 'brien)');
 });
 
 test('item 2: a row that was not held carries no confirmation words', async () => {
@@ -150,7 +150,7 @@ const SAME = [
   ['Éla Ruiz', 'ÉLA RUIZ'],
 ];
 test('item 4: apostrophe-like marks, dash-like marks and letter case are read as one name', () => {
-  for (const [a, b] of SAME) assert.equal(nameGrade(a, b, ["o'brien", 'brook-hart', 'strasse', 'ruiz']).grade, 'verified', `"${a}" against "${b}"`);
+  for (const [a, b] of SAME) assert.equal(nameGrade(a, b, report.surnameOfName(a)).grade, 'verified', `"${a}" against "${b}"`);
 });
 
 test('item 4: a hyphenated surname is not the same name as the same two words with a space, and a different letter is still different', () => {
@@ -160,10 +160,11 @@ test('item 4: a hyphenated surname is not the same name as the same two words wi
   assert.equal(nameGrade('Ana Strase', 'Ana Straße').grade, 'refused');
 });
 
-test('item 4: the plan writes a row typed with a straight apostrophe for a record stored with a curly one', async () => {
+test('item 4: the plan holds a row typed with a straight apostrophe for a record stored with a curly one', async () => {
   const plan = await planFor([['Dee O\'Brien', PAT]]);
-  assert.deepEqual(plan.accepted.map((a) => [a.athlete.id, a.confirmed]), [['lark-obrien', undefined]]);
-  assert.equal(plan.held.length + plan.refusals.length, 0);
+  assert.deepEqual(plan.held.map((h) => [h.athlete.id, h.confirmed]), [['lark-obrien', false]]);
+  assert.equal(plan.accepted.length + plan.refusals.length, 0);
+  assert.ok(plan.held[0].why.startsWith("the sheet's name is the portal's whole name and its surname is the family's"), plan.held[0].why);
 });
 
 // ---- item 5: whole names, nothing else; the sample sheet --------------------------------------------------------------------
@@ -171,8 +172,8 @@ test('item 4: the plan writes a row typed with a straight apostrophe for a recor
 test('item 5: the plan prints whole names and no rating, note or number', async () => {
   const plan = await planFor([['Kit', PAT], ['Sky L.', PAT], ['Dee O\'Brien', PAT]], new Set([confirmWords('lark-sky', 'Sky L.', PAT)]));
   const text = formatPlan(plan);
-  assert.match(text, /athlete Dee O’Brien, Lark family/);
-  assert.match(text, /athlete Kit Lark, Lark family {2}family surname words: lark, o'brien {2}id lark-kit/);
+  assert.match(text, /athlete Dee O’Brien {2}guardian Pat Lark O’Brien {2}the sheet's name is the portal's whole name and its surname is the family's; family surname: o'brien/);
+  assert.match(text, /athlete Kit Lark {2}guardian Pat Lark O’Brien {2}the Name cell has no surname/);
   assert.doesNotMatch(text, /Sample note|\b4\b notes/);
 });
 
@@ -189,7 +190,7 @@ test('item 5: the sample sheet has a held initial with its words and a disagreei
   const plan = buildPlan({ rows: [sage, wrong], lookups: await lookupReadyRows([sage, wrong], async (e) => fams[e]), stored: new Map() });
   assert.deepEqual(plan.held.map((h) => h.row.name), ['Sage P.']);
   assert.deepEqual(plan.refusals.map((f) => f.name), ['Reese Q.']);
-  assert.match(formatPlan(plan), new RegExp(`--confirm ${confirmWords('sage-parker', sage.nameCell, sage.email)}`));
+  assert.ok(formatPlan(plan).includes(`${confirmWords('sage-parker', sage.nameCell, sage.email)}  # row`));
 });
 
 // ---- item 12: a stored hidden report with no import time is written again -------------------------------------------------------
@@ -198,7 +199,7 @@ test('item 12: a stored hidden report whose importedAt is missing or not a time 
   const rows = rowsOf([['Sky Lark', PAT]]);
   const lookups = await lookupReadyRows(rows, familyFor);
   const same = { ...rows[0].report, status: 'hidden' };
-  const plan = (importedAt) => buildPlan({ rows, lookups, stored: new Map([['lark-sky', { ...same, importedAt }]]) });
+  const plan = (importedAt) => buildPlan({ rows, lookups, stored: new Map([['lark-sky', { ...same, importedAt }]]), confirm: new Set([confirmWords('lark-sky', 'Sky Lark', PAT)]) });
   for (const importedAt of [undefined, null, 'not a time', 5]) {
     const p = plan(importedAt);
     assert.equal(p.unchanged.length, 0, String(importedAt));

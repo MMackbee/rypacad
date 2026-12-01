@@ -2,7 +2,7 @@
 /**
  * Import the intake reports from the owner's sheet (hq card 42, 2026-11-30).
  *
- *   node scripts/import-intake-reports.mjs --file sheet.csv [--confirm <athleteId>:<code>]... [--prod] [--allow-test-family] [--yes]
+ *   node scripts/import-intake-reports.mjs --file sheet.csv [--confirm <athleteId>:<code>]... [--confirm-file <path>] [--prod] [--allow-test-family] [--yes]
  *
  * WITHOUT --yes this only prints its plan and writes nothing (there is no
  * --dry-run flag). --yes writes. The plan shows, for each ready row, the
@@ -22,21 +22,20 @@
  * sign-in email gives the household, the child's first name picks exactly one
  * athlete in it. Only an account that speaks for the household is used for that
  * (a parent with a household, or an adult who signed up for themselves; a child's
- * own login and staff accounts are not: scripts/lib/intake-match.mjs). A Name cell
- * is verified only when it is the athlete's whole name on the portal (same words,
- * no case or punctuation) and ends with the family's surname as the household record has it;
- * a row whose surname differs is refused. When only the
- * first name could be matched (a one-word cell, an initial, a suffix where a
- * surname should be, a middle name or suffix on one side only, a record with no
- * surname) the row is HELD:
- * the plan lists it with the athlete's id and, under it, the exact words for that
- * row: --confirm <athleteId>:<code>. The code is worked out from the athlete's id,
- * the row's Name cell as typed and the row's email, so it changes when any of them
- * changes; the row is written only when the run carries its words (one --confirm
- * per held row, no combined line). A row whose surname differs, or whose one-letter
- * surname is not the first letter of the portal's surname, is refused, not held. A
- * confirmation never lifts a refusal; one that matches no held row as it reads now
- * (no code, a wrong code, a changed row) stops a real run before anything is written. Test families are refused unless --allow-test-family.
+ * own login and staff accounts are not: scripts/lib/intake-match.mjs). NO ROW IS
+ * WRITTEN BECAUSE ITS NAME MATCHED. A row whose surname differs, or whose
+ * one-letter surname is not the first letter of the portal's surname, is
+ * refused. Every other row is HELD: the plan lists it with how the names agree
+ * (advice only) and, under it, one line for the owner's confirmations file:
+ * <athleteId>:<code>  # a note. The code is worked out from the athlete's id, the
+ * row's Name cell as typed and the row's email, so it changes when any of them
+ * changes. A row is written only when the run carries its words: --confirm
+ * <athleteId>:<code> (repeatable) or --confirm-file <path> (one per line; blank
+ * lines and lines starting with # are ignored; from " #" on a line is a note; a
+ * malformed line refuses the run). A confirmation never lifts a refusal; one that
+ * matches no held or unchanged row as it reads now stops a real run before
+ * anything is written. A row already stored unchanged needs nothing. Test
+ * families are refused unless --allow-test-family.
  * Production auth is scripts/lib/prod-auth.mjs; the emulator without --prod.
  */
 import fs from 'node:fs';
@@ -45,10 +44,10 @@ import { fileURLToPath } from 'node:url';
 import { withDocId } from './lib/doc-shape.mjs';
 import { resolveTarget, queryCollection, eqFilter, getDoc, docName, fsFields, fsDecode, commit, PROJECT_ID } from './lib/firestore-rest.mjs';
 import {
-  REPORT_ID, resolveFamily, usersForEmail, stopBeforeWrite, writtenLine, parseCsv, decodeUtf8, checkCells, checkPadded, matchHeaders, readRows, lookupReadyRows, buildPlan, formatPlan, buildReportWrites, parseImportArgs, sizeProblem, visible,
+  REPORT_ID, resolveFamily, usersForEmail, stopBeforeWrite, writtenLine, parseCsv, decodeUtf8, checkCells, checkPadded, matchHeaders, readRows, lookupReadyRows, buildPlan, formatPlan, parseConfirmFile, buildReportWrites, parseImportArgs, sizeProblem, visible,
 } from './lib/intake-report.mjs';
 
-const USAGE = 'Usage: node scripts/import-intake-reports.mjs --file <csv> [--confirm <athleteId>:<code>]... [--prod] [--allow-test-family] [--yes]\nWithout --yes it only prints its plan and writes nothing.';
+const USAGE = 'Usage: node scripts/import-intake-reports.mjs --file <csv> [--confirm <athleteId>:<code>]... [--confirm-file <path>] [--prod] [--allow-test-family] [--yes]\nWithout --yes it only prints its plan and writes nothing.';
 
 /** One read of a doc and its updateTime together, so the precondition guards the values checked. */
 async function readWithTime(target, collectionPath, id) {
@@ -64,6 +63,18 @@ async function readWithTime(target, collectionPath, id) {
 export async function main(argv = process.argv.slice(2)) {
   const args = parseImportArgs(argv);
   if (args.error) { console.error(`${args.error}\n${USAGE}`); return 1; }
+  const confirm = new Set(args.confirm);
+  if (args.confirmFile) {
+    let fileText;
+    try {
+      if (fs.statSync(args.confirmFile).size > 1_000_000) { console.error('Nothing was read. The confirmations file is over 1 MB.'); return 1; }
+      fileText = decodeUtf8(fs.readFileSync(args.confirmFile));
+    } catch (e) { console.error(`Cannot read ${visible(args.confirmFile)}: ${visible(e.message)}`); return 1; }
+    if (fileText.error) { console.error(`Nothing was read. ${fileText.error}`); return 1; }
+    const parsed = parseConfirmFile(fileText.text);
+    if (parsed.error) { console.error(parsed.error); return 1; }
+    for (const words of parsed.confirm) confirm.add(words);
+  }
   let text;
   try {
     // A file over the size limit is refused from its size alone, before any of it is read.
@@ -114,7 +125,7 @@ export async function main(argv = process.argv.slice(2)) {
     updateTimes.set(l.athlete.id, updateTime);
   }
 
-  const plan = buildPlan({ rows, lookups, stored, allowTestFamily: args.allowTestFamily, confirm: new Set(args.confirm) });
+  const plan = buildPlan({ rows, lookups, stored, allowTestFamily: args.allowTestFamily, confirm });
   console.log(formatPlan(plan, { ignored: heads.ignored, unknown: heads.unknown, blank }));
   if (!args.yes) {
     console.log(plan.unusedConfirms.length ? '\nNothing was written. A run with --yes would stop until the unused confirmations are removed.' : '\nNothing was written. Run again with --yes to write the rows under "Would write".');
@@ -134,7 +145,9 @@ export async function main(argv = process.argv.slice(2)) {
       if (confirmedRows.has(athleteId)) console.log(visible(writtenLine(confirmedRows.get(athleteId))));
     } catch (e) { failed.push(`${athleteId}: ${e.message}`); }
   }
-  console.log(`\nWritten: ${written} of ${plan.accepted.length} (hidden; the owner releases them in the portal).`);
+  const left = plan.held.length - plan.accepted.length;
+  console.log(`\nWritten: ${written} of ${plan.accepted.length} (hidden; the owner releases them in the portal).${plan.accepted.length ? '' : ' No row was confirmed, so nothing was written.'}`);
+  console.log(`${left} held ${left === 1 ? 'row was' : 'rows were'} left unwritten (no confirmation).`);
   if (failed.length) console.error(`Not written (changed since the read; run again):\n${failed.map((f) => visible(`  ${f}`)).join('\n')}`);
   if (plan.refusals.length) console.log(`\nRefused rows, repeated:\n${plan.refusals.map((f) => visible(`  row ${f.rowNumber}: ${f.reasons.join('; ')}`)).join('\n')}`);
   return failed.length ? 1 : 0;
