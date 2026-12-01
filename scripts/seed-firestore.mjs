@@ -651,8 +651,8 @@ function buildDocs(portal) {
   // the first name alone) and three more for the name checks, and 'lund' is flagged a test family (the import
   // refuses it unless told otherwise). Nothing else in the seed reads them.
   households.set('moore', { name: 'Moore family', guardian: { name: 'Ren Moore', email: 'ren.moore@example.com', phone: null }, stripeCustomerId: null, stripeSubscriptionId: null, periodAnchorDay: 1 });
-  // five athletes: two called Ellis; Wren, Tate, and Pia (a record with one name only) for the surname and middle-word checks.
-  for (const [id, name] of [['ellis-moore', 'Ellis Moore'], ['ellis-hale', 'Ellis Hale'], ['wren-moore', 'Wren Moore'], ['tate-moore', 'Tate Moore'], ['pia-moore', 'Pia']]) {
+  // six athletes: two called Ellis; Wren, Tate, and Pia (a record with one name only) for the surname and middle-word checks; Kit for a one-word Name cell.
+  for (const [id, name] of [['ellis-moore', 'Ellis Moore'], ['ellis-hale', 'Ellis Hale'], ['wren-moore', 'Wren Moore'], ['tate-moore', 'Tate Moore'], ['pia-moore', 'Pia'], ['kit-moore', 'Kit Moore']]) {
     athletes.set(id, { name, dob: '2013-06-01', householdId: 'moore', packageId: 'elite', contractMinutes: null, coachId: null });
   }
   households.set('lund', { name: 'Lund family', test: true, guardian: { name: 'Kai Lund', email: 'kai.lund@example.com', phone: null }, stripeCustomerId: null, stripeSubscriptionId: null, periodAnchorDay: 1 });
@@ -1224,6 +1224,8 @@ function buildDocs(portal) {
     ['phil', { role: 'coach', athleteId: null, householdId: null, staff: true, specialistId: 'phil', displayName: 'Phil', email: null, notificationPrefs: null }],
     // 2026-11-30: the two invented households of the intake import's sample sheet (see 'moore' and 'lund' above).
     ['parent-ren', { role: 'parent', athleteId: null, householdId: 'moore', staff: false, specialistId: null, displayName: 'Ren Moore', email: 'ren.moore@example.com', notificationPrefs: null }],
+    // 2026-12-01: Wren's own login, with an email: the import must not use it to find the family (only a parent's or a self-managed adult's account is used).
+    ['athlete-wren', { role: 'athlete', athleteId: 'wren-moore', householdId: 'moore', staff: false, specialistId: null, displayName: 'Wren Moore', email: 'wren.moore@example.com', notificationPrefs: null }],
     ['parent-kai', { role: 'parent', athleteId: null, householdId: 'lund', staff: false, specialistId: null, displayName: 'Kai Lund', email: 'kai.lund@example.com', notificationPrefs: null }],
   ]);
 

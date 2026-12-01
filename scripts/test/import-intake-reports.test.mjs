@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
-  COLUMNS, LIMITS, parseCsv, matchHeaders, readRows, firstNameOf, pickAthlete, mentionedNames, sameContent, canLookUp, lookupRow, lookupReadyRows, surnameCheck, unverifiedMiddle,
+  COLUMNS, LIMITS, parseCsv, matchHeaders, readRows, firstNameOf, pickAthlete, mentionedNames, sameContent, canLookUp, lookupRow, lookupReadyRows, nameGrade, unverifiedMiddle,
   buildPlan, formatPlan, reportDocument, buildReportWrites, parseImportArgs, REPORT_ID,
 } from '../lib/intake-report.mjs';
 
@@ -16,7 +16,8 @@ const PARK = { id: 'parker', name: 'Parker family' };
 const FAMILIES = {
   'dana@email.com': { household: WHIT, athletes: [{ id: 'jordan', name: 'Jordan Whitfield' }, { id: 'reese', name: 'Reese Whitfield' }, { id: 'nico', name: 'Nico Whitfield' }] },
   'sam.parker@example.com': { household: PARK, athletes: [{ id: 'sage-parker', name: 'Sage Parker' }] },
-  'ren.moore@example.com': { household: { id: 'moore', name: 'Moore family' }, athletes: [{ id: 'ellis-moore', name: 'Ellis Moore' }, { id: 'ellis-hale', name: 'Ellis Hale' }, { id: 'wren-moore', name: 'Wren Moore' }, { id: 'tate-moore', name: 'Tate Moore' }, { id: 'pia-moore', name: 'Pia' }] },
+  'ren.moore@example.com': { household: { id: 'moore', name: 'Moore family' }, athletes: [{ id: 'ellis-moore', name: 'Ellis Moore' }, { id: 'ellis-hale', name: 'Ellis Hale' }, { id: 'wren-moore', name: 'Wren Moore' }, { id: 'tate-moore', name: 'Tate Moore' }, { id: 'pia-moore', name: 'Pia' }, { id: 'kit-moore', name: 'Kit Moore' }] },
+  'wren.moore@example.com': { error: 'no parent account for wren.moore@example.com' },
   'kai.lund@example.com': { household: { id: 'lund', name: 'Lund family', test: true }, athletes: [{ id: 'ivy-lund', name: 'Ivy Lund' }] },
 };
 // The script's own lookup (lookupReadyRows), with a family finder that answers from the made-up families above.
@@ -119,14 +120,20 @@ test('every refusal of B.5, by name, from the sample sheet', async () => {
   for (const name of ['Ellis Moore', 'Ivy Lund', 'Wren Fox']) assert.equal(find((r) => r.name === name).split(';').length, 1, `${name} shows one reason only`);
   const warned = (name) => plan.warnings.find((w) => w.rowNumber === rowOf(rows, (r) => r.name === name));
   assert.deepEqual(warned('Tate Quinn Moore').unchecked, ['Quinn']);
-  assert.equal(warned('Pia Vega').recordNoSurname, 'Vega');
+  const held = (name) => plan.held.find((h) => h.row.rowNumber === rowOf(rows, (r) => r.name === name));
+  assert.match(held('Pia Vega').why, /record has no surname, so the sheet's surname "Vega" could not be checked/);
+  assert.match(held('Kit').why, /no surname, so only the first name was matched/);
+  assert.match(held('Sage P.').why, /only the initial "P"/);
+  assert.equal(held('Wren Moore'), undefined, 'a child login gives no family: refused, not held');
+  assert.match(find((r) => r.name === 'Wren Moore'), /no parent account for wren\.moore@example\.com/);
   assert.equal(find((r) => r.name === 'Tate Quinn Moore'), null, 'a middle word is a warning, not a refusal');
-  assert.equal(find((r) => r.name === 'Pia Vega'), null, 'a record with one name is a warning, not a refusal');
+  assert.equal(find((r) => r.name === 'Pia Vega'), null, 'a record with one name is held, not refused');
 });
 
-test('what the sample sheet accepts: a new report, a replacement of the unreleased one, nothing else', async () => {
+test('what the sample sheet accepts: only rows whose surname is verified; the first-name-only rows are held', async () => {
   const { plan } = await fixturePlan();
-  assert.deepEqual(plan.accepted.map((a) => [a.athlete.id, a.kind]).sort(), [['nico', 'new'], ['pia-moore', 'new'], ['sage-parker', 'replace'], ['tate-moore', 'new']]);
+  assert.deepEqual(plan.accepted.map((a) => [a.athlete.id, a.kind]).sort(), [['nico', 'new'], ['tate-moore', 'new']]);
+  assert.deepEqual(plan.held.map((h) => [h.athlete.id, h.kind]).sort(), [['kit-moore', 'new'], ['pia-moore', 'new'], ['sage-parker', 'replace']]);
   assert.equal(plan.unchanged.length, 0);
 });
 
@@ -144,7 +151,8 @@ test('a test family is refused unless --allow-test-family', async () => {
   const refused = buildPlan({ rows, lookups, stored: STORED() });
   assert.match(reasonsOf(refused, rowOf(rows, (r) => r.name === 'Sage P.')), /test family/);
   const allowed = buildPlan({ rows, lookups, stored: STORED(), allowTestFamily: true });
-  assert.ok(allowed.accepted.some((a) => a.athlete.id === 'sage-parker'));
+  assert.ok(allowed.held.some((h) => h.athlete.id === 'sage-parker'), 'a test family allowed is still held on the first name');
+  assert.ok(buildPlan({ rows, lookups, stored: STORED(), allowTestFamily: true, confirm: new Set(['sage-parker']) }).accepted.some((a) => a.athlete.id === 'sage-parker'));
   const athleteTest = { ...FAMILIES, 'sam.parker@example.com': { household: PARK, athletes: [{ id: 'sage-parker', name: 'Sage Parker', test: true }] } };
   assert.match(reasonsOf(buildPlan({ rows, lookups: await lookupsFor(rows, athleteTest), stored: STORED() }), rowOf(rows, (r) => r.name === 'Sage P.')), /test family/);
 });
@@ -152,7 +160,7 @@ test('a test family is refused unless --allow-test-family', async () => {
 test('the warning: a row whose text holds the first name of another athlete in the file (whole word, any case)', async () => {
   const { rows, plan } = await fixturePlan();
   const sage = rowOf(rows, (r) => r.name === 'Sage P.');
-  assert.deepEqual(plan.warnings.find((w) => w.rowNumber === sage), { rowNumber: sage, names: ['Nico'], firstNameOnly: false, recordNoSurname: null, unchecked: [] });
+  assert.deepEqual(plan.warnings.find((w) => w.rowNumber === sage), { rowNumber: sage, names: ['Nico'], unchecked: [] });
   const row = { firstName: 'Ava', report: { focus: { a1: 'works with MAX a lot', a2: null, a3: null, a4: null }, notes: { enjoyed: 'Maxine was there', swing: null, coach: null }, writtenBy: null } };
   assert.deepEqual(mentionedNames(row, ['Max', 'Maxine', 'Ava']), ['Max', 'Maxine']);
   assert.deepEqual(mentionedNames({ firstName: 'Ava', report: { focus: { a1: 'Sky and SKY' }, notes: {}, writtenBy: null } }, ['Sky', 'SKY', 'sky']), ['Sky'], 'one name is listed once, whatever the case it was typed in');
@@ -179,13 +187,13 @@ test('the plan holds no rating, note or number, only names and counts', async ()
   assert.doesNotMatch(text, /SAMPLE|a comma|line break/);
   assert.doesNotMatch(text, /\b(88|90\.5|95|350|300)\b/);
   assert.match(text, /row 2 {2}sheet "Nico Whitfield" {2}athlete Nico W\. {2}new/);
-  assert.match(text, /row 3 {2}sheet "Sage P." {2}athlete Sage P\. {2}replaces the unreleased report/);
+  assert.match(text, /Held for your confirmation \(not written\):\n {2}row 3 {2}sheet "Sage P\." {2}athlete Sage Parker, Parker family {2}id sage-parker/);
   assert.match(text, /Ignored \(test columns, not imported\): Top Right \(kg\)/);
-  assert.match(text, /Totals: 4 to write, 0 unchanged, \d+ refused, 3 warnings, 1 not ready\./);
+  assert.match(text, /Totals: 2 to write, 3 held, 0 unchanged, \d+ refused, 2 warnings, 1 not ready\./);
 });
 
 test('writes: hidden only, a released report is never in the list, importedAt is the server time, each under its read', async () => {
-  const { plan } = await fixturePlan();
+  const { plan } = await fixturePlan({ confirm: new Set(['sage-parker', 'pia-moore']) });
   const ctx = { docName: (c, id) => `${c}/${id}`, fsFields: (o) => o, updateTimes: new Map([['nico', null], ['sage-parker', '2026-11-30T10:00:00Z'], ['tate-moore', null], ['pia-moore', null]]) };
   const writes = buildReportWrites(plan.accepted, ctx);
   assert.deepEqual(writes.map((w) => w.athleteId).sort(), ['nico', 'pia-moore', 'sage-parker', 'tate-moore']);
@@ -230,8 +238,8 @@ test('Ready: yes, y, true and x, any case; anything else is not ready', () => {
 });
 
 test('parseImportArgs: --file needed, without --yes it is only a plan, unknown flags and --dry-run refused', () => {
-  assert.deepEqual(parseImportArgs(['--file', 'a.csv']), { file: 'a.csv', prod: false, allowTestFamily: false, yes: false });
-  assert.deepEqual(parseImportArgs(['--file', 'a.csv', '--prod', '--allow-test-family', '--yes']), { file: 'a.csv', prod: true, allowTestFamily: true, yes: true });
+  assert.deepEqual(parseImportArgs(['--file', 'a.csv']), { file: 'a.csv', confirm: [], prod: false, allowTestFamily: false, yes: false });
+  assert.deepEqual(parseImportArgs(['--file', 'a.csv', '--prod', '--allow-test-family', '--yes']), { file: 'a.csv', confirm: [], prod: true, allowTestFamily: true, yes: true });
   assert.match(parseImportArgs([]).error, /--file/);
   assert.match(parseImportArgs(['--file']).error, /needs a value/);
   assert.match(parseImportArgs(['--file', 'a', '--file', 'b']).error, /only once/);
@@ -256,50 +264,40 @@ const skyRows = (cells) => {
 };
 const planOf = async (rows, families = { 'field@example.com': SKY }, stored = new Map()) => buildPlan({ rows, lookups: await lookupsFor(rows, families), stored });
 
-test('surnameCheck: a full surname, an initial, an initial with a full stop, capitals and extra spaces, the last of three words', () => {
-  assert.equal(surnameCheck('Sky Field', 'Sky Field'), 'ok');
-  assert.equal(surnameCheck('Sky F', 'Sky Field'), 'ok');
-  assert.equal(surnameCheck('Sky F.', 'Sky Field'), 'ok');
-  assert.equal(surnameCheck('  sky   FIELD  ', 'Sky Field'), 'ok');
-  assert.equal(surnameCheck('SKY f.', 'Sky Field'), 'ok');
-  assert.equal(surnameCheck('Sky Lee Field', 'Sky Field'), 'ok', 'the last word of three is the one compared');
-  assert.equal(surnameCheck('Sky Field Lee', 'Sky Field'), 'mismatch', 'a middle word is not the surname');
-  assert.equal(surnameCheck('Sky Field,', 'Sky Field'), 'ok', 'surrounding punctuation is ignored');
+test('nameGrade: a full surname, capitals and extra spaces, the last of three words, surrounding punctuation are verified', () => {
+  for (const cell of ['Sky Field', '  sky   FIELD  ', 'Sky Lee Field', 'Sky Field,']) assert.equal(nameGrade(cell, 'Sky Field').grade, 'verified', cell);
+  assert.equal(nameGrade('Sky Field Lee', 'Sky Field').grade, 'refused', 'a middle word is not the surname');
 });
 
-test('surnameCheck: a different surname or a different initial is a mismatch; one word or no athlete surname is first-only', () => {
-  assert.equal(surnameCheck('Sky Moon', 'Sky Field'), 'mismatch');
-  assert.equal(surnameCheck('Sky M', 'Sky Field'), 'mismatch');
-  assert.equal(surnameCheck('Sky M.', 'Sky Field'), 'mismatch');
-  assert.equal(surnameCheck('Sky Fi', 'Sky Field'), 'mismatch', 'two letters are not an initial');
-  assert.equal(surnameCheck('Sky .', 'Sky Field'), 'mismatch', 'a stop alone is not an initial');
-  assert.equal(surnameCheck('Sky', 'Sky Field'), 'first-only');
-  assert.equal(surnameCheck('  Sky ', 'Sky Field'), 'first-only');
-  assert.equal(surnameCheck('Sky Field', 'Sky'), 'first-only');
-  assert.equal(surnameCheck('Sky Field', ''), 'first-only');
+test('nameGrade: a different surname is refused; an initial (agreeing or not), a one-word cell and a record with no surname are held', () => {
+  for (const cell of ['Sky Moon', 'Sky Fi', 'Sky .']) assert.equal(nameGrade(cell, 'Sky Field').grade, 'refused', cell);
+  for (const cell of ['Sky F', 'Sky F.', 'SKY f.', 'Sky M', 'Sky M.', 'Sky', '  Sky ']) assert.equal(nameGrade(cell, 'Sky Field').grade, 'held', cell);
+  assert.equal(nameGrade('Sky Field', 'Sky').grade, 'held');
+  assert.equal(nameGrade('Sky Field', '').grade, 'held');
 });
 
-test('the plan: a sheet whose surname contradicts the athlete is refused with both names; the whole Name cell is printed for rows it writes', async () => {
+test('the plan: a sheet whose surname contradicts the athlete is refused with both names; an initial is held and printed with the athlete\'s full name', async () => {
   const rows = skyRows([{ name: 'Sky Moon' }, { name: 'Moss F.', email: 'field@example.com' }]);
   const plan = await planOf(rows);
-  assert.deepEqual(plan.accepted.map((a) => a.athlete.id), ['moss']);
+  assert.deepEqual(plan.accepted.map((a) => a.athlete.id), []);
+  assert.deepEqual(plan.held.map((h) => h.athlete.id), ['moss']);
   assert.equal(plan.refusals.length, 1);
   assert.match(plan.refusals[0].reasons.join('; '), /the sheet's surname does not match the athlete found for this email: sheet "Sky Moon", athlete "Sky Field"/);
   const text = formatPlan(plan);
-  assert.match(text, /row 3 {2}sheet "Moss F\." {2}athlete Moss F\./);
+  assert.match(text, /row 3 {2}sheet "Moss F\." {2}athlete Moss Field, .* {2}id moss/);
   assert.match(text, /row 2: the sheet's surname does not match/);
 });
 
-test('the plan: a one-word cell is accepted with a first-name-only warning; so is an athlete record with no surname; a full name has no such warning', async () => {
+test('the plan: a one-word cell and an athlete record with no surname are held, with no first-name-only warning; a full name is neither', async () => {
   const one = await planOf(skyRows([{ name: 'Sky' }]));
-  assert.equal(one.accepted.length, 1);
-  assert.deepEqual(one.warnings, [{ rowNumber: 2, names: [], firstNameOnly: true, recordNoSurname: null, unchecked: [] }]);
-  assert.match(formatPlan(one), /Warnings:\n {2}row 2: only the first name was checked/);
+  assert.equal(one.accepted.length, 0);
+  assert.equal(one.held.length, 1);
+  assert.deepEqual(one.warnings, []);
   const noSurname = await planOf(skyRows([{ name: 'Sky Moon' }]), { 'field@example.com': { household: SKY.household, athletes: [{ id: 'sky-x', name: 'Sky' }] } });
-  assert.equal(noSurname.accepted.length, 1);
-  assert.equal(noSurname.warnings[0].firstNameOnly, true);
-  assert.equal(noSurname.warnings[0].recordNoSurname, 'Moon', 'the warning names the sheet\'s surname, which was not checked');
+  assert.equal(noSurname.accepted.length, 0);
+  assert.match(noSurname.held[0].why, /record has no surname, so the sheet's surname "Moon" could not be checked/);
   assert.deepEqual((await planOf(skyRows([{ name: 'Sky Field' }]))).warnings, []);
+  assert.equal((await planOf(skyRows([{ name: 'Sky Field' }]))).held.length, 0);
 });
 
 test('a row refused for a parse problem still counts as the same athlete: both rows of the pair are refused, and the bad one lists both reasons', async () => {
@@ -368,24 +366,26 @@ test('unverifiedMiddle: the middle words of a cell of three or more words that t
 });
 
 test('the plan: a three-word cell whose middle word is not in the athlete record is written with a warning that names it', async () => {
-  const plan = await planOf(skyRows([{ name: 'Sky Moon F.' }]));
+  const plan = await planOf(skyRows([{ name: 'Sky Moon Field' }]));
   assert.equal(plan.accepted.length, 1);
   assert.equal(plan.refusals.length, 0);
-  assert.deepEqual(plan.warnings, [{ rowNumber: 2, names: [], firstNameOnly: false, recordNoSurname: null, unchecked: ['Moon'] }]);
+  assert.deepEqual(plan.warnings, [{ rowNumber: 2, names: [], unchecked: ['Moon'] }]);
   assert.match(formatPlan(plan), /row 2: the Name cell has middle words that were not checked against the athlete's name: "Moon"/);
   assert.deepEqual((await planOf(skyRows([{ name: 'Sky Field' }]))).warnings, []);
   assert.deepEqual((await planOf(skyRows([{ name: 'Sky Lee Field' }]))).warnings.map((w) => w.unchecked), [['Lee']]);
+  const initial = await planOf(skyRows([{ name: 'Sky Moon F.' }]));
+  assert.equal(initial.accepted.length, 0, 'an initial is held, and its middle word is still warned about');
+  assert.deepEqual(initial.warnings.map((w) => w.unchecked), [['Moon']]);
 });
 
-test('the plan: a record with one name and a sheet that gives a surname is written with a warning that says so and names the surname', async () => {
+test('the plan: a record with one name and a sheet that gives a surname is held, and the held line names the surname that was not checked', async () => {
   const ROWAN = { 'field@example.com': { household: SKY.household, athletes: [{ id: 'rowan', name: 'Rowan' }] } };
   const plan = await planOf(skyRows([{ name: 'Rowan Pike' }]), ROWAN);
-  assert.equal(plan.accepted.length, 1);
-  assert.deepEqual(plan.warnings, [{ rowNumber: 2, names: [], firstNameOnly: true, recordNoSurname: 'Pike', unchecked: [] }]);
-  assert.match(formatPlan(plan), /row 2: the athlete's record has no surname, so the sheet's surname "Pike" was not checked/);
+  assert.equal(plan.accepted.length, 0);
+  assert.deepEqual(plan.warnings, []);
+  assert.match(formatPlan(plan), /the athlete's record has no surname, so the sheet's surname "Pike" could not be checked/);
   const one = await planOf(skyRows([{ name: 'Rowan' }]), ROWAN);
-  assert.equal(one.warnings[0].recordNoSurname, null, 'a one-word cell has no surname to name');
-  assert.match(formatPlan(one), /only the first name was checked \(the sheet's Name cell or the athlete's record has no surname to compare\)/);
+  assert.match(one.held[0].why, /the Name cell has no surname/);
 });
 
 test('a surname that disagrees is still refused, with a middle word beside it (the last-word rule stays)', async () => {
