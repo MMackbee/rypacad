@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { TOUCH_MIN, color, font, radius } from '../../tokens';
 import Button from '../Button';
 import { Body } from '../Primitives';
@@ -26,7 +26,8 @@ export function groupByHousehold(ready) {
  * emailed); then the reports are released one household at a time, each
  * household in one batched write, with a running count. A refusal on one
  * household leaves it listed with its reason and the rest go on. While the
- * text is not approved the control is one line saying so. Ops sees neither.
+ * text is not approved the control is one line saying so. While a run is going the control is replaced by the
+ * running count and cannot start a second run. Ops sees neither.
  * @param {{ready: Array<{athleteId: string, householdId: ?string, name: string}>, textApproved: ?boolean,
  *   owner: boolean, onReleased: (athleteIds: string[]) => void}} props
  */
@@ -34,29 +35,39 @@ export default function ReleaseAll({ ready, textApproved, owner, onReleased }) {
   const [confirming, setConfirming] = useState(false);
   const [progress, setProgress] = useState(null);
   const [failed, setFailed] = useState([]);
+  const [running, setRunning] = useState(false);
+  const busy = useRef(false); // set at once, before a re-render: a second tap cannot start a second run
   if (!owner || (!ready.length && !progress)) return null;
-  if (textApproved === false && !progress) return <Body size={14} tone={color.textTertiary}>{ROSTER.textNotApproved}</Body>;
-  if (textApproved == null && !progress) return null;
+  if (textApproved === false && !progress && !running) return <Body size={14} tone={color.textTertiary}>{ROSTER.textNotApproved}</Body>;
+  if (textApproved == null && !progress && !running) return null;
 
   const run = async () => {
+    if (busy.current) return;
+    busy.current = true;
     const groups = groupByHousehold(ready);
     const total = ready.length;
     let done = 0;
     const misses = [];
+    setRunning(true);
     setConfirming(false);
     setFailed([]);
     setProgress(ROSTER.progress(0, total));
-    for (const group of groups) {
-      try {
-        await releaseReports(group.map((r) => r.athleteId));
-        done += group.length;
-        onReleased(group.map((r) => r.athleteId));
-      } catch (err) {
-        misses.push(...group.map((r) => `${r.name}: ${CONTROL.failed}`));
+    try {
+      for (const group of groups) {
+        try {
+          await releaseReports(group.map((r) => r.athleteId));
+          done += group.length;
+          onReleased(group.map((r) => r.athleteId));
+        } catch (err) {
+          misses.push(...group.map((r) => `${r.name}: ${CONTROL.failed}`));
+        }
+        setProgress(ROSTER.progress(done, total));
       }
-      setProgress(ROSTER.progress(done, total));
+      setFailed(misses);
+    } finally {
+      busy.current = false;
+      setRunning(false);
     }
-    setFailed(misses);
   };
 
   return (
@@ -69,7 +80,7 @@ export default function ReleaseAll({ ready, textApproved, owner, onReleased }) {
             <button type="button" onClick={() => setConfirming(false)} style={pill(color.textSecondary)}>{CONTROL.cancel}</button>
           </div>
         </div>
-      ) : ready.length ? (
+      ) : ready.length && !running ? (
         <Button variant="primary" height={TOUCH_MIN} onClick={() => setConfirming(true)}>{ROSTER.all(ready.length)}</Button>
       ) : null}
       {progress ? <div role="status" style={{ font: `400 14px/1.55 ${font.body}`, color: color.textSecondary }}>{progress}</div> : null}
