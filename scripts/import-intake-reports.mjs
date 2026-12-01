@@ -104,7 +104,10 @@ export async function main(argv = process.argv.slice(2)) {
 
   const plan = buildPlan({ rows, lookups, stored, allowTestFamily: args.allowTestFamily, confirm: new Set(args.confirm) });
   console.log(formatPlan(plan, { ignored: heads.ignored, unknown: heads.unknown, blank }));
-  if (!args.yes) { console.log('\nNothing was written. Run again with --yes to write the rows under "Would write".'); return 0; }
+  if (!args.yes) {
+    console.log(plan.unusedConfirms.length ? '\nNothing was written. A run with --yes would stop until the unused confirmations are removed.' : '\nNothing was written. Run again with --yes to write the rows under "Would write".');
+    return 0;
+  }
   // A confirmation that matched no held row is a stale command: nothing is written until it is fixed.
   const unused = unusedConfirmMessage(plan);
   if (unused) { console.error(`\nNothing was written. ${visible(unused)}`); return 1; }
