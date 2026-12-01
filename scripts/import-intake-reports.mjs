@@ -28,7 +28,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveTarget, queryCollection, eqFilter, getDoc, docName, fsFields, fsDecode, commit, PROJECT_ID } from './lib/firestore-rest.mjs';
 import {
-  REPORT_ID, parseCsv, matchHeaders, readRows, lookupReadyRows, buildPlan, formatPlan, buildReportWrites, parseImportArgs,
+  REPORT_ID, parseCsv, matchHeaders, readRows, lookupReadyRows, buildPlan, formatPlan, buildReportWrites, parseImportArgs, sizeProblem, visible,
 } from './lib/intake-report.mjs';
 
 const USAGE = 'Usage: node scripts/import-intake-reports.mjs --file <csv> [--prod] [--allow-test-family] [--yes]\nWithout --yes it only prints its plan and writes nothing.';
@@ -46,9 +46,17 @@ export async function main(argv = process.argv.slice(2)) {
   const args = parseImportArgs(argv);
   if (args.error) { console.error(`${args.error}\n${USAGE}`); return 1; }
   let text;
-  try { text = fs.readFileSync(args.file, 'utf8'); } catch (e) { console.error(`Cannot read ${args.file}: ${e.message}`); return 1; }
-  const records = parseCsv(text);
+  try {
+    // A file over the size limit is refused from its size alone, before any of it is read.
+    const tooBig = sizeProblem({ bytes: fs.statSync(args.file).size });
+    if (tooBig) { console.error(`Nothing was read. ${tooBig}`); return 1; }
+    text = fs.readFileSync(args.file, 'utf8');
+  } catch (e) { console.error(`Cannot read ${args.file}: ${e.message}`); return 1; }
+  let records;
+  try { records = parseCsv(text); } catch (e) { console.error(`Nothing was read. The file is refused whole: ${e.message}`); return 1; }
   if (!records.length) { console.error('The file is empty.'); return 1; }
+  const tooMany = sizeProblem({ records });
+  if (tooMany) { console.error(`Nothing was read. ${tooMany}`); return 1; }
   const heads = matchHeaders(records[0]);
   if (heads.error) { console.error(`Nothing was read. The file's headings do not match:\n${heads.error}`); return 1; }
   const { rows, blank } = readRows(records, heads.index);
@@ -94,8 +102,8 @@ export async function main(argv = process.argv.slice(2)) {
     try { await commit(target, [write]); written++; } catch (e) { failed.push(`${athleteId}: ${e.message}`); }
   }
   console.log(`\nWritten: ${written} of ${plan.accepted.length} (hidden; the owner releases them in the portal).`);
-  if (failed.length) console.error(`Not written (changed since the read; run again):\n${failed.map((f) => `  ${f}`).join('\n')}`);
-  if (plan.refusals.length) console.log(`\nRefused rows, repeated:\n${plan.refusals.map((f) => `  row ${f.rowNumber}: ${f.reasons.join('; ')}`).join('\n')}`);
+  if (failed.length) console.error(`Not written (changed since the read; run again):\n${failed.map((f) => visible(`  ${f}`)).join('\n')}`);
+  if (plan.refusals.length) console.log(`\nRefused rows, repeated:\n${plan.refusals.map((f) => visible(`  row ${f.rowNumber}: ${f.reasons.join('; ')}`)).join('\n')}`);
   return failed.length ? 1 : 0;
 }
 

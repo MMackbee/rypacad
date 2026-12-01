@@ -29,11 +29,9 @@ export const TEXT_LIMITS = { title: 80, intro: 1500, areaTitle: 60, areaBody: 20
 const AREA_NAMES = ['Scientist', 'Engineer', 'Warrior', 'Artist'];
 
 /**
- * Every column: the field it fills, the heading it expects and accepted
- * alternates (matched without regard to case, surrounding or doubled spaces).
- * The headings are the sheet's own header row (the lead, 2026-11-30); the last
- * thirteen are not yet confirmed against the sheet, so nothing is guessed.
- * `required` false: the column may be absent.
+ * Every column: the field it fills, the heading it expects and accepted alternates (matched without regard to case,
+ * surrounding or doubled spaces). The headings are the sheet's own header row (the lead, 2026-11-30); the last thirteen
+ * are not yet confirmed against the sheet. `required` false: the column may be absent.
  */
 export const COLUMNS = [
   { key: 'name', heading: 'Name', alternates: [], required: true },
@@ -54,31 +52,52 @@ export const IGNORED_HEADINGS = ['Top Right (kg)', 'Top Left (kg)', 'Avg Top Gri
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const READY_WORDS = new Set(['yes', 'y', 'true', 'x']);
-// Control characters. A note may hold line breaks and tabs; a focus line and a name may not.
-const CTRL_ANY = /[\u0000-\u001F\u007F]/u;
-const CTRL_NOTE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/u;
+// Control characters (C0, DEL, C1) and the right-to-left overrides and isolates. A note may hold line breaks and tabs; no other cell may.
+const CTRL_ANY = /[\u0000-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/u;
+const CTRL_NOTE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/u;
+/** Checked before the rows are read one by one. */
+export const FILE_LIMITS = { maxRows: 2000, maxBytes: 5 * 1024 * 1024 };
+/** Pure: why a file is too big ({bytes} from its size, {records} from the parse), or null. */
+export const sizeProblem = ({ bytes, records }) => {
+  const rows = records ? records.slice(1).filter((r) => !r.every((c) => c.trim() === '')).length : 0;
+  if (bytes > FILE_LIMITS.maxBytes) return `The file is ${(bytes / 1048576).toFixed(1)} MB; the limit is 5 MB.`;
+  return rows > FILE_LIMITS.maxRows ? `The file has ${rows} data rows; the limit is 2,000 data rows.` : null;
+};
+/** Pure: text from a sheet or a record with its control characters shown as \uXXXX, for anything printed. */
+export const visible = (s) => String(s).replace(/[\u0000-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/gu, (c) => `\\u${c.codePointAt(0).toString(16).padStart(4, '0')}`);
 
 export const normHeading = (s) => String(s ?? '').replace(/[\s ]+/g, ' ').trim().toLowerCase();
 const len = (s) => [...s].length;
 
-/** Parses CSV text (BOM, CRLF or LF, quoted fields with commas, quotes and line breaks) into records of cells. */
+/**
+ * Parses CSV text (BOM, CRLF or LF, quoted cells with commas, quotes and line breaks) into records of cells, strictly:
+ * it throws an Error naming the row for a quote never closed, a quote inside a cell that did not start with one, text
+ * after a closing quote, or a row whose cell count is not the header's (empty rows are skipped by that count).
+ */
 export function parseCsv(input) {
-  const text = String(input).replace(/^﻿/, '');
+  const text = String(input).replace(/^\uFEFF/, '');
   const rows = [];
   let row = [];
   let cell = '';
   let quoted = false;
+  let closed = false; // a quoted cell has just closed: only a comma, a line break or the end may follow
+  const bad = (why) => { throw new Error(`Row ${rows.length + 1}: ${why}`); };
+  const endCell = () => { row.push(cell); cell = ''; closed = false; };
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
     if (quoted) {
-      if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else quoted = false; } else cell += c;
-    } else if (c === '"' && cell === '') quoted = true;
-    else if (c === ',') { row.push(cell); cell = ''; } else if (c === '\n' || c === '\r') {
+      if (c !== '"') cell += c;
+      else if (text[i + 1] === '"') { cell += '"'; i++; } else { quoted = false; closed = true; }
+    } else if (c === ',') endCell();
+    else if (c === '\n' || c === '\r') {
       if (c === '\r' && text[i + 1] === '\n') i++;
-      row.push(cell); cell = ''; rows.push(row); row = [];
-    } else cell += c;
+      endCell(); rows.push(row); row = [];
+    } else if (closed) bad('text follows a closing quote');
+    else if (c === '"') { if (cell !== '') bad('a quote inside a cell that did not start with one'); quoted = true; } else cell += c;
   }
-  if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+  if (quoted) bad('a quoted cell is never closed');
+  if (cell !== '' || row.length || closed) { endCell(); rows.push(row); }
+  rows.forEach((r, i) => { if (i && r.length !== rows[0].length && !r.every((c) => c.trim() === '')) throw new Error(`Row ${i + 1}: has ${r.length} cells; the header row has ${rows[0].length}`); });
   return rows;
 }
 
@@ -109,7 +128,7 @@ const isBlank = (cells) => cells.every((c) => String(c).trim() === '');
 export const firstNameOf = (name) => String(name ?? '').trim().split(/\s+/)[0] ?? '';
 
 /** Pure: a ready row that can be looked up: it has a first name and an email that is one, whatever its other problems. */
-export const canLookUp = (r) => !!(r.ready && r.firstName && EMAIL_RE.test(r.email));
+export const canLookUp = (r) => !!(r.ready && !r.unsafe && r.firstName && EMAIL_RE.test(r.email));
 
 function parseRating(raw, label, errors) {
   const s = raw.trim();
@@ -118,10 +137,9 @@ function parseRating(raw, label, errors) {
   if (!(n >= LIMITS.ratingMin && n <= LIMITS.ratingMax)) { errors.push(`${label} is not a whole number from ${LIMITS.ratingMin} to ${LIMITS.ratingMax}`); return null; }
   return n;
 }
-function parseText(raw, max, label, errors, { multiline }) {
+function parseText(raw, max, label, errors, { multiline }) { // control characters are refused for the whole row, in readRows
   const s = (multiline ? raw.replace(/\r\n?/g, '\n') : raw).trim();
   if (s === '') return null;
-  if ((multiline ? CTRL_NOTE : CTRL_ANY).test(s)) errors.push(`${label} holds a control character`);
   if (len(s) > max) errors.push(`${label} is ${len(s)} characters; the limit is ${max}`);
   return s;
 }
@@ -135,8 +153,10 @@ function parseNumber(raw, min, max, label, errors) {
 
 /** Pure: the sheet's data rows, each with its own content and its own parse problems. */
 export function readRows(records, index) {
-  const rows = [];
-  let blank = 0;
+  const rows = []; let blank = 0;
+  const labelOf = (k) => (/^(rating|focus)\./.test(k) ? `${AREA_NAMES[Number(k.slice(-1)) - 1]} ${k.startsWith('focus') ? 'focus' : 'rating'}` : COLUMNS.find((c) => c.key === k).heading);
+  const headingOf = new Map(Object.entries(index).map(([k, n]) => [n, labelOf(k)]));
+  const multi = new Set(['notes.enjoyed', 'notes.swing', 'notes.coach'].map((k) => index[k]));
   records.slice(1).forEach((cells, i) => {
     if (isBlank(cells)) { blank++; return; }
     const get = (k) => (k in index ? String(cells[index[k]] ?? '') : '');
@@ -146,6 +166,12 @@ export function readRows(records, index) {
     const email = get('email').trim().toLowerCase();
     const r = { rowNumber: i + 2, ready, name, firstName: firstNameOf(name), email, errors, report: null };
     if (ready) {
+      // A control character in any cell refuses the row; one in its name or email also keeps it from being looked up.
+      cells.forEach((v, n) => {
+        if (!(multi.has(n) ? CTRL_NOTE : CTRL_ANY).test(String(v))) return;
+        errors.push(`${headingOf.get(n) ?? (String(records[0][n]).trim() || `Column ${n + 1}`)} holds a control character`);
+        if (n === index.name || n === index.email) r.unsafe = true;
+      });
       if (!r.firstName) errors.push('the Name cell is empty');
       if (!EMAIL_RE.test(email)) errors.push('the parent email is not an email');
       const ratings = {}; const focus = {};
@@ -191,7 +217,7 @@ export function sameContent(a, b) {
   return pick(a) === pick(b);
 }
 
-/** Pure: the one child of `athletes` whose first name is `first` (no case, no surrounding spaces), or why not. */
+/** Pure: the one athlete whose first name is `first` (no case, no surrounding spaces), or why not. */
 export function pickAthlete(athletes, first) {
   const want = first.trim().toLowerCase();
   const hits = athletes.filter((a) => firstNameOf(a.name).toLowerCase() === want);
@@ -208,10 +234,9 @@ export function lookupRow(row, fam) {
 }
 
 /**
- * The script's lookup step: every ready row with a first name and a sign-in email is looked up, whatever else is wrong with it
- * (a row refused for another reason still counts as the athlete it names, so a second row for that athlete is caught).
- * `familyOf(email)` is the family finder (the script's, which reads the database; a test's, which does not) and answers
- * {error} or {household, athletes}. @return {Promise<Map<number, {athlete?: object, household?: object, error?: string}>>} by row number.
+ * The script's lookup step: every ready row that canLookUp is looked up, whatever else is wrong with it (a row refused for
+ * another reason still counts as the athlete it names, so a second row for that athlete is caught). `familyOf(email)`
+ * answers {error} or {household, athletes}. @return {Promise<Map<number, {athlete?, household?, error?}>>} by row number.
  */
 export async function lookupReadyRows(rows, familyOf) {
   const lookups = new Map();
@@ -223,11 +248,9 @@ const wordsOf = (name) => String(name ?? '').trim().split(/\s+/).filter(Boolean)
 const bare = (w) => String(w).replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '').toLowerCase();
 
 /**
- * Pure: does the sheet's Name cell agree with the athlete found for the row's email?
- * 'ok': the cell's last word is the athlete's last word, or one letter that starts it (no case, punctuation ignored).
- * 'first-only': the cell has one word, or the athlete's record has no last name: only the first name was checked.
- * 'mismatch': the cell has a surname that is not the athlete's.
- * @return {'ok'|'first-only'|'mismatch'}
+ * Pure: does the sheet's Name cell agree with the athlete found for the row's email? 'ok': its last word is the athlete's
+ * last word, or one letter that starts it (no case, punctuation ignored). 'first-only': one word, or the record has no
+ * last name. 'mismatch': a surname that is not the athlete's.
  */
 export function surnameCheck(cell, athleteName) {
   const c = wordsOf(cell);
@@ -239,10 +262,7 @@ export function surnameCheck(cell, athleteName) {
   return 'mismatch';
 }
 
-/**
- * Pure: the middle words of a Name cell of three or more words that are not words of the athlete's name, as the cell wrote them
- * (case and surrounding punctuation ignored). The surname check compares the last word only; these were not checked.
- */
+/** Pure: the middle words of a Name cell of three or more words that are not words of the athlete's name (the surname check looks at the last word only). */
 export function unverifiedMiddle(cell, athleteName) {
   const c = wordsOf(cell);
   if (c.length < 3) return [];
@@ -252,24 +272,31 @@ export function unverifiedMiddle(cell, athleteName) {
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const textsOf = (r) => [...AREAS.map((a) => r.focus[a]), r.notes.enjoyed, r.notes.swing, r.notes.coach, r.writtenBy].filter(Boolean);
-/** Pure: other athletes' first names (from the same file) that appear as whole words in this row's text. */
-export function mentionedNames(row, otherFirstNames) {
-  const blob = textsOf(row.report).join('\n');
+const WORD = /[\p{L}\p{N}]+/gu;
+const fold = (s) => s.toUpperCase().toLowerCase();
+/** Pure: the first names of a file, each once (whatever its case), indexed by their first word, so a row checks only the names whose first word it holds. */
+export function nameIndex(firstNames) {
   const seen = new Set();
-  const once = otherFirstNames.filter((n) => n && !seen.has(n.toLowerCase()) && seen.add(n.toLowerCase())); // each name once, whatever its case
-  return once.filter((n) => n.toLowerCase() !== row.firstName.toLowerCase()
+  const byWord = new Map(); const noWord = [];
+  firstNames.filter((n) => n && !seen.has(n.toLowerCase()) && seen.add(n.toLowerCase())).forEach((name, order) => {
+    const w = name.match(WORD)?.[0];
+    if (w) byWord.set(fold(w), [...(byWord.get(fold(w)) ?? []), { name, order }]); else noWord.push({ name, order });
+  });
+  return { byWord, noWord };
+}
+/** Pure: other athletes' first names (from the same file, or their nameIndex) that appear as whole words in this row's text. */
+export function mentionedNames(row, others) {
+  const { byWord, noWord } = Array.isArray(others) ? nameIndex(others) : others;
+  const blob = textsOf(row.report).join('\n');
+  const cands = new Set(noWord);
+  for (const w of blob.match(WORD) ?? []) for (const e of byWord.get(fold(w)) ?? []) cands.add(e);
+  return [...cands].sort((a, b) => a.order - b.order).map((e) => e.name).filter((n) => n.toLowerCase() !== row.firstName.toLowerCase()
     && new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(n)}(?![\\p{L}\\p{N}])`, 'iu').test(blob));
 }
 
 const initialOf = (name) => { const w = String(name ?? '').trim().split(/\s+/); return w.length > 1 ? `${w[0]} ${w[w.length - 1][0]}.` : w[0]; };
 
-/**
- * Pure: what the run would do.
- * @param {object} p
- * @param {object[]} p.rows from readRows
- * @param {Map<number,{athlete?: object, household?: object, error?: string}>} p.lookups by row number
- * @param {Map<string,?object>} p.stored the athlete's stored report (or null) by athlete id
- */
+/** Pure: what the run would do. rows: from readRows; lookups: by row number; stored: the athlete's stored report (or null) by athlete id. */
 export function buildPlan({ rows, lookups, stored, allowTestFamily = false }) {
   const ready = rows.filter((r) => r.ready);
   const reasons = new Map(ready.map((r) => [r.rowNumber, [...r.errors]]));
@@ -309,7 +336,7 @@ export function buildPlan({ rows, lookups, stored, allowTestFamily = false }) {
     }
   }
   const refusals = ready.filter((r) => reasons.get(r.rowNumber).length).map((r) => ({ rowNumber: r.rowNumber, reasons: reasons.get(r.rowNumber) }));
-  const names = ready.map((r) => r.firstName);
+  const names = nameIndex(ready.map((r) => r.firstName));
   const warnings = ready.filter((r) => r.report && !reasons.get(r.rowNumber).length)
     .map((r) => ({
       rowNumber: r.rowNumber, names: mentionedNames(r, names), firstNameOnly: firstOnly.has(r.rowNumber),
@@ -339,7 +366,7 @@ export function formatPlan(plan, { ignored = [], unknown = [], blank = 0 } = {})
     w.names.length ? `the text mentions ${w.names.map((n) => `"${n}"`).join(', ')}, another athlete in this file` : null,
   ].filter(Boolean).join('; ')}`)); }
   out.push(`Totals: ${plan.accepted.length} to write, ${plan.unchanged.length} unchanged, ${plan.refusals.length} refused, ${plan.warnings.length} warnings, ${plan.notReady} not ready.`);
-  return out.join('\n');
+  return out.map(visible).join('\n'); // every entry is one line, so only a control character inside a name, heading or email is escaped
 }
 
 /** Pure: the document to write. Always hidden; never released. */
@@ -418,10 +445,7 @@ export function formatText(t) {
   return out.join('\n\n');
 }
 
-/**
- * Pure: what set-report-text does. mode 'write' (a file) or 'approve' (no file).
- * @return {{action: 'write'|'approve'|'refuse'|'none', approved?: boolean, message: string}}
- */
+/** Pure: what set-report-text does: mode 'write' (a file) or 'approve' (no file) -> {action: 'write'|'approve'|'refuse'|'none', approved?, message}. */
 export function decideText({ mode, stored, replaceApproved = false }) {
   if (mode === 'approve') {
     if (!stored) return { action: 'refuse', message: 'No text is stored yet. Load one with --file first.' };
