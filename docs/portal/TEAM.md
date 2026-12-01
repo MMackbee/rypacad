@@ -3842,18 +3842,17 @@ cannot be released; with no usable text at all they see marked stand-in text.
   read. The file is read strictly and refused whole, naming the row, when a
   quoted cell is never closed, a quote sits inside a cell that did not start
   with one, text follows a closing quote, a row has more cells than the header
-  row, a line break sits in a cell that is not a note (only a note may hold more
-  than one line; the refusal names the row and the column's heading), or a later
-  line of a note holds as many comma-separated fields as the note's own column
-  position (the refusal gives that line's comma count, says it "reads as another
-  row" and asks to join the lines or use fewer commas); a file of more than 2,000
-  data rows or 5 MB is refused before its rows are read. A line break in a cell
-  is read as one line feed, whatever the file used. Put the notes after the number
-  and rating columns, as in the sample: a note in a column near the left refuses
-  on a shorter later line. `Ready` must be the last column of the sheet: a sheet
+  row, or a cell holds a line break. A cell is one line, so a note is one
+  paragraph: every line of the file is one row, and a quote typed in one row can
+  never take in another. A file with a line break in any cell is refused whole
+  before any row is read, and the refusal lists every such cell in one go (its
+  row number, the cell's heading and the row's `Name` cell), so the coach can
+  fix them all in one pass; a quote never closed is its own refusal naming the
+  row where it opened. A file of more than 2,000 data rows or 5 MB is refused
+  before its rows are read. `Ready` must be the last column of the sheet: a sheet
   whose last heading is not `Ready` is refused before any row is read ("Move
   Ready to the end of the sheet"), and a row with fewer cells than the header
-  that still reads as ready refuses the whole file, naming the row. A row with
+  that still reads as ready refuses the whole file, naming the row (clear whatever is in the cells after `Ready` in that row, or fill its missing cells). A row with
   fewer cells than the header row is read as
   if its missing trailing cells were empty; a row cut before Ready is not ready
   and is counted among the rows not ready, and the plan names these rows ("Rows
