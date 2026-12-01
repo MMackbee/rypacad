@@ -29,7 +29,7 @@ function OpenCard({ athleteId, title, name }) {
   return (
     <Card large tone="green">
       <div style={titleStyle}>{title}</div>
-      <Button variant="primary" height={TOUCH_MIN} onClick={() => navigate(reportPath(athleteId), { state: { name } })} style={{ marginTop: 12 }}>
+      <Button variant="outline" height={TOUCH_MIN} onClick={() => navigate(reportPath(athleteId), { state: { name } })} style={{ marginTop: 12 }}>
         {CARD.open}
       </Button>
     </Card>

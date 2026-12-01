@@ -4,7 +4,8 @@
  * the run ends. The hook's write is mocked with a promise the test settles.
  */
 const mockRelease = jest.fn();
-jest.mock('../../hooks/seasonReport', () => ({ releaseReports: (...a) => mockRelease(...a) }));
+const mockExplain = jest.fn();
+jest.mock('../../hooks/seasonReport', () => ({ releaseReports: (...a) => mockRelease(...a), readReleaseState: (...a) => mockExplain(...a) }));
 
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -22,15 +23,17 @@ async function mount(props = {}) {
   document.body.appendChild(container);
   const root = createRoot(container);
   const onReleased = jest.fn();
-  await act(async () => { root.render(<ReleaseAll ready={READY} textApproved owner onReleased={onReleased} {...props} />); });
+  const onRefreshed = jest.fn();
+  await act(async () => { root.render(<ReleaseAll ready={READY} textApproved owner onReleased={onReleased} onRefreshed={onRefreshed} {...props} />); });
   const labels = () => [...container.querySelectorAll('button')].map((b) => b.textContent);
   const click = (label) => act(async () => { [...container.querySelectorAll('button')].find((b) => b.textContent === label).click(); });
   const settle = (i, fail) => act(async () => { gates[i][fail ? 'reject' : 'resolve'](); });
-  return { container, labels, click, settle, onReleased, text: () => container.textContent, unmount: () => act(async () => { root.unmount(); container.remove(); }) };
+  return { container, labels, click, settle, onReleased, onRefreshed, text: () => container.textContent, unmount: () => act(async () => { root.unmount(); container.remove(); }) };
 }
 
 beforeEach(() => {
   gates = [];
+  mockExplain.mockReset();
   mockRelease.mockReset();
   mockRelease.mockImplementation(() => new Promise((resolve, reject) => { gates.push({ resolve, reject }); }));
 });
@@ -49,23 +52,93 @@ test('while a run is going the button is replaced by the running count, with no 
   expect(r.text()).toContain('Released 2 of 3');
   expect(mockRelease).toHaveBeenCalledTimes(2);
   await r.settle(1);
-  expect(r.text()).toContain('Released 3 of 3');
+  expect(r.text()).toContain('Done. Released 3 of 3.'); // finding 11: a line that says the run has ended
   expect(r.labels()).toEqual(['Release all ready (3)']); // the run is over
   expect(mockRelease.mock.calls.map((c) => c[0])).toEqual([['a1', 'a2'], ['a3']]); // one run, each household once
   await r.unmount();
 });
 
-test('a run that ends with a refusal also gives the control back, and the refused household stays listed', async () => {
+const REL = { status: 'released' };
+const HID = { status: 'hidden' };
+// The batch of the first household is refused; a1 goes alone, a2 is refused alone; a3 goes.
+const refuseA2 = () => mockRelease.mockImplementation(async (ids) => { if (ids.length > 1 || ids[0] === 'a2') throw new Error('refused'); });
+
+test('round 4, finding 2: a refused household is tried again one at a time: the sibling with nothing wrong is released, the refused one is listed with its real reason, and its row is refreshed', async () => {
+  refuseA2();
+  mockExplain.mockResolvedValue({ marks: { parallax: true, fitness: false }, report: HID, textApproved: true });
   const r = await mount();
   await r.click('Release all ready (3)');
   await r.click('Yes');
-  await r.settle(0, true);
-  await r.settle(1);
+  expect(mockRelease.mock.calls.map((c) => c[0])).toEqual([['a1', 'a2'], ['a1'], ['a2'], ['a3']]);
+  expect(r.onReleased.mock.calls.map((c) => c[0])).toEqual([['a1'], ['a3']]);
+  expect(r.text()).toContain('Done. Released 2 of 3.');
+  expect(r.text()).toContain('Bo Testwood: Fitness mark missing');
+  expect(r.text()).not.toContain('Ava Testwood: ');
+  expect(r.text()).not.toContain('That did not save');
+  expect(mockExplain).toHaveBeenCalledTimes(1);
+  expect(mockExplain.mock.calls[0][0]).toBe('a2');
+  expect(r.onRefreshed).toHaveBeenCalledWith('a2', { marks: { parallax: true, fitness: false }, report: HID, textApproved: true });
   expect(r.labels()).toEqual(['Release all ready (3)']);
-  expect(r.text()).toContain('Ava Testwood: That did not save');
-  expect(r.text()).toContain('Bo Testwood: That did not save');
-  expect(r.text()).toContain('Released 1 of 3');
-  expect(r.onReleased).toHaveBeenCalledTimes(1);
+  await r.unmount();
+});
+
+test('round 4, finding 2: the reason is the real one for each cause; the connection wording only when the reads fail too', async () => {
+  const cases = [
+    [{ marks: { parallax: false, fitness: true }, report: HID, textApproved: true }, 'Bo Testwood: Parallax mark missing'],
+    [{ marks: { parallax: true, fitness: true }, report: HID, textApproved: false }, "Bo Testwood: The academy's text is not approved"],
+    [{ marks: { parallax: true, fitness: true }, report: REL, textApproved: true }, 'Bo Testwood: Already released'],
+    [{ marks: { parallax: false, fitness: false }, report: HID, textApproved: true }, 'Bo Testwood: Parallax mark missing, Fitness mark missing'],
+  ];
+  for (const [state, line] of cases) {
+    refuseA2();
+    mockExplain.mockResolvedValue(state);
+    const r = await mount();
+    await r.click('Release all ready (3)');
+    await r.click('Yes');
+    expect(r.text()).toContain(line);
+    expect(r.text()).not.toContain('That did not save');
+    await r.unmount();
+  }
+  refuseA2();
+  mockExplain.mockRejectedValue(new Error('offline'));
+  const off = await mount();
+  await off.click('Release all ready (3)');
+  await off.click('Yes');
+  expect(off.text()).toContain('Bo Testwood: That did not save. Check your connection and try again.');
+  expect(off.onRefreshed).not.toHaveBeenCalled();
+  await off.unmount();
+});
+
+test('a single report that is alone in its household and refused is explained the same way', async () => {
+  mockRelease.mockRejectedValue(new Error('refused'));
+  mockExplain.mockResolvedValue({ marks: { parallax: true, fitness: false }, report: HID, textApproved: true });
+  const r = await mount({ ready: [READY[2]] });
+  await r.click('Release all ready (1)');
+  await r.click('Yes');
+  expect(r.text()).toContain('Cy Other: Fitness mark missing');
+  expect(r.text()).toContain('Done. Released 0 of 1.');
+  await r.unmount();
+});
+
+test('round 4, finding 11: the confirm moves focus to Cancel and its question is announced; when the run ends focus moves to the line that says so', async () => {
+  const r = await mount();
+  await r.click('Release all ready (3)');
+  expect(document.activeElement.textContent).toBe('Cancel');
+  expect(r.container.querySelector('[role="alert"]').textContent).toBe('Release 3 reports? Each family is emailed.');
+  await r.click('Yes');
+  await r.settle(0);
+  await r.settle(1);
+  const done = [...r.container.querySelectorAll('[role="status"]')].find((n) => n.textContent === 'Done. Released 3 of 3.');
+  expect(done).toBeTruthy();
+  expect(document.activeElement).toBe(done);
+  await r.unmount();
+});
+
+test('round 4, finding 8: Release all ready is the outline button, with no glow', async () => {
+  const r = await mount();
+  const b = r.container.querySelector('button');
+  expect(b.style.background).toBe('transparent');
+  expect(b.style.boxShadow).toBe('');
   await r.unmount();
 });
 

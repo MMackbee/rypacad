@@ -9,6 +9,7 @@ jest.mock('../../hooks/seasonReport', () => ({
   useReports: (ids) => ({ data: Object.fromEntries(ids.map((id) => [id, mockReports.value[id] ?? null])), loading: false, error: null }),
   useOwnAthlete: (on) => ({ data: on ? { id: 'ava', name: 'Ava Testwood' } : null }),
   releaseReports: (...a) => mockRelease(...a),
+  readReleaseState: async () => ({ marks: { parallax: true, fitness: false }, report: { status: 'hidden' }, textApproved: true }),
 }));
 
 import React, { act } from 'react';
@@ -37,6 +38,11 @@ test('home: two athletes with two released reports show two cards; hidden and no
   expect(r.text()).toContain("Bo's intake report");
   expect(r.text()).not.toContain('Cy');
   expect([...r.container.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Open report', 'Open report']);
+  // Finding 7 (round 4): the family's card uses the outline button, as the staff card does: no fill, no glow.
+  for (const b of r.container.querySelectorAll('button')) {
+    expect(b.style.background).toBe('transparent');
+    expect(b.style.boxShadow).toBe('');
+  }
   await r.unmount();
   mockReports.value = {};
   const none = await mount(<ReportHomeCards athletes={[{ id: 'ava', name: 'Ava' }]} />);
@@ -55,6 +61,7 @@ test('athlete page: a family sees the released card only; staff see the state an
   mockReports.value = { ava: REL };
   const fam = await mount(<ReportStateCard athleteId="ava" name="Ava Testwood" role="parent" />);
   expect(fam.text()).toContain("Ava's intake report");
+  expect(fam.container.querySelector('button').style.background).toBe('transparent');
   await fam.unmount();
   mockReports.value = { ava: HID };
   const famHidden = await mount(<ReportStateCard athleteId="ava" name="Ava Testwood" role="parent" />);
@@ -85,12 +92,12 @@ test('Release all: the confirm says how many, a household goes in one batched wr
   expect(r.text()).toContain('Release 3 reports? Each family is emailed.');
   expect(mockRelease).not.toHaveBeenCalled();
   await r.click('Yes');
-  expect(mockRelease.mock.calls.map((c) => c[0])).toEqual([['a1', 'a2'], ['a3']]);
-  expect(done).toHaveBeenCalledTimes(1);
-  expect(done).toHaveBeenCalledWith(['a3']);
-  expect(r.text()).toContain('Released 1 of 3');
-  expect(r.text()).toContain('Ava Testwood: That did not save');
-  expect(r.text()).toContain('Bo Testwood: That did not save');
+  // Round 4: the refused household is tried again one at a time, so the sibling is released.
+  expect(mockRelease.mock.calls.map((c) => c[0])).toEqual([['a1', 'a2'], ['a1'], ['a2'], ['a3']]);
+  expect(done.mock.calls.map((c) => c[0])).toEqual([['a2'], ['a3']]);
+  expect(r.text()).toContain('Done. Released 2 of 3.');
+  expect(r.text()).toContain('Ava Testwood: Fitness mark missing');
+  expect(r.text()).not.toContain('Bo Testwood:');
   await r.unmount();
 });
 
