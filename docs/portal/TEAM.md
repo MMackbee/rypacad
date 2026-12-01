@@ -3872,8 +3872,10 @@ cannot be released; with no usable text at all they see marked stand-in text.
   word has two or more letters and no digit; a name may have none, and then the
   family's record gives no surname. Refused: both names
   have a real surname and the surnames differ (a real surname is the last word once
-  a generational suffix such as Jr, Sr, II, III, IV, 2nd, 3rd or 4th is set aside,
-  when it has two or more letters and is not the first word), or one side gives only
+  a suffix, as defined above, is set aside,
+  when it has two or more letters and is not the first word), so "Max Pike" against
+  "Max Pike Jnr", "Max Pike VI" or "Max Pike 5th" (a suffix on one side only) is held, with the
+  advice "the names differ only by a suffix on one side", and can be confirmed), or one side gives only
   an initial for the surname and it is not the first letter of the other side's surname
   (or initial): an initial that disagrees is refused, like a whole surname that
   disagrees, and one that agrees stays held. Held: every other row in
@@ -3884,7 +3886,9 @@ cannot be released; with no usable text at all they see marked stand-in text.
   typed, the athlete's whole name, the family's guardian name and how the names agree
   (the advice: for example "the sheet's name is the portal's whole name and its surname
   is the family's", or "the surname is not the family's name on the portal", with the
-  family surname it was compared with or "the family's record gives no surname"); then
+  family surname it was compared with or "the family's record gives no surname"), and what
+  confirming it would do (it would be a new report, would replace the unreleased report, or
+  would repair a report with no import time); then
   one line valid in a confirmations file as it stands, `<athleteId>:<code>  # a
   note`. The code is eight characters, worked out in the pure lib (`confirmCode`,
   `scripts/lib/intake-match.mjs`) from the athlete's id, the row's `Name` cell as typed
@@ -3898,13 +3902,13 @@ cannot be released; with no usable text at all they see marked stand-in text.
   first " #" on a line is a note, and what remains must be one `<athleteId>:<code>`; a
   malformed line refuses the run, naming its number. An athlete's id is a record id, not a
   secret, but the file stays on the owner's machine and out of any repository. A confirmed row is
-  written and marked "confirmed by you" with the reason it was held, the `Name` cell as
+  written and marked "confirmed by you" followed by the same advice, the `Name` cell as
   typed and the athlete's whole name and family, in the plan and in the run's output. A
   row already stored unchanged needs nothing: it is listed as unchanged, it is not
   written, and a confirmation for it is not "unused"; a row that would repair a report with no import time
   is a write and needs its confirmation. A confirmation with no code, a wrong code, for a row that changed or
   for a row that is refused or unknown never lifts a refusal and never changes which athlete a row resolves to; it is listed
-  as not used and stops a `--yes` run before anything is written. `--yes` with no confirmation writes nothing and says so, and the run's last line
+  as not used and stops a `--yes` run before anything is written. A plan-only run ends by telling him what is left to do: with held rows and none confirmed, to check them, copy the lines he accepts into a text file and run again with `--confirm-file`; `--yes` is mentioned only when a confirmed row would be written. A confirmations file that is not UTF-8 text is refused with a message saying so and naming the file. `--yes` with no confirmation writes nothing and says so, and the run's last line
   says how many held rows were left unwritten. The totals count confirmed rows to be written, held rows waiting for confirmation, refusals and unchanged rows apart. One warning remains, so
   nothing passes silently: another athlete's first name in the row's text. Every ready row with an email and a first name is looked up, so two rows for one
   athlete are both refused even when one has another problem too. A power score
