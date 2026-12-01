@@ -7,7 +7,7 @@ import PhoneFrame from '../components/PhoneFrame';
 import ParallaxTick from '../components/combine/ParallaxTick';
 import ReleaseAll from '../components/report/ReleaseAll';
 import { useTextApproved } from '../hooks/seasonReport';
-import { rosterLine, rosterReady } from '../data/seasonReport';
+import { ROSTER as REPORT_COPY, rosterLine, rosterReady, rosterReleased } from '../data/seasonReport';
 import { BackLink, Body, Card, ErrorNotice, ScreenTitle } from '../components/Primitives';
 import { academyDateISO } from '../data/calendar';
 import { FITNESS_DOC_ID, INTAKE_DOC_ID, markWords } from '../data/combine';
@@ -36,6 +36,14 @@ const chip = (on) => ({
 // below) without making the line any taller: the negative margins take the padding back.
 const SMALL_LINE = 14;
 const TAP_PAD = (TOUCH_MIN - SMALL_LINE) / 2;
+// The intake report line (finding 1, round 4): 14 px, 44 px to the finger by 13 px of padding either side of an 18 px line.
+const REPORT_LINE = 18;
+const REPORT_PAD = (TOUCH_MIN - REPORT_LINE) / 2;
+const reportLine = (released) => ({
+  padding: `${REPORT_PAD}px 0`, border: 'none', background: 'none', textAlign: 'left', cursor: 'pointer', textDecoration: 'underline', ...WRAP,
+  fontFamily: font.body, fontSize: 14, fontWeight: released ? 400 : 500, lineHeight: `${REPORT_LINE}px`, color: released ? color.primary : color.textSecondary,
+});
+
 const familyLink = {
   padding: `${TAP_PAD}px 0`,
   margin: `-${TAP_PAD}px 0`,
@@ -60,9 +68,17 @@ const familyLink = {
  */
 export default function AdminAthletes({ bare = false, role = 'owner', onBack, onOpenHousehold, onOpenReport }) {
   const { data, loading, error, retry, tick, undo } = useAthleteRoster();
-  const textApproved = useTextApproved();
+  const textApprovedRead = useTextApproved();
   // Reports released from this screen show as released at once (the roster reads once per open).
   const [releasedNow, setReleasedNow] = useState({});
+  // What Release all read afresh for a report it could not release: the report, the marks it found gone, the text.
+  const [refreshed, setRefreshed] = useState({});
+  const [textNow, setTextNow] = useState(null);
+  const textApproved = textNow ?? textApprovedRead;
+  const onRefreshed = (athleteId, state) => {
+    setRefreshed((o) => ({ ...o, [athleteId]: { report: state.report, parallax: state.marks.parallax, fitness: state.marks.fitness } }));
+    setTextNow(state.textApproved);
+  };
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
   // Rows ticked while this filter and search have been on: they stay (done, with their undo) until either changes.
@@ -72,6 +88,8 @@ export default function AdminAthletes({ bare = false, role = 'owner', onBack, on
   const changeFilter = (key) => { if (key === filter) return; setFilter(key); setKept(new Set()); };
   const tickKeeping = (athleteId, docId) => {
     setKept((prev) => new Set(prev).add(athleteId));
+    // A mark ticked here replaces what Release all found missing for this athlete.
+    setRefreshed((o) => (o[athleteId] ? { ...o, [athleteId]: { ...o[athleteId], [docId === INTAKE_DOC_ID ? 'parallax' : 'fitness']: undefined } } : o));
     return tick(athleteId, docId);
   };
   // The rows come from the athletes and households alone, so a tick (marks only) never re-sorts the list.
@@ -81,13 +99,24 @@ export default function AdminAthletes({ bare = false, role = 'owner', onBack, on
     () => sortRows(rosterRows({ athletes, households, today: academyDateISO() })),
     [athletes, households]
   );
-  const marks = data?.marks;
+  // A mark Release all found gone is shown as not done at once, so the row, the ready count and the filter follow.
+  const marks = useMemo(() => {
+    if (!data?.marks) return data?.marks;
+    const now = { ...data.marks };
+    for (const [id, r] of Object.entries(refreshed)) {
+      if (!now[id]) continue;
+      if (r.parallax === false) now[id] = { ...now[id], [INTAKE_DOC_ID]: null };
+      if (r.fitness === false) now[id] = { ...now[id], [FITNESS_DOC_ID]: null };
+    }
+    return now;
+  }, [data?.marks, refreshed]);
   const reports = useMemo(() => {
     if (!data?.reports) return undefined;
     const now = { ...data.reports };
+    for (const [id, r] of Object.entries(refreshed)) if (r.report !== undefined) now[id] = r.report;
     for (const [id, at] of Object.entries(releasedNow)) now[id] = { ...(now[id] ?? {}), status: 'released', releasedAt: at };
     return now;
-  }, [data?.reports, releasedNow]);
+  }, [data?.reports, releasedNow, refreshed]);
   const shown = filterRows(searchRows(rows, search), filter, marks, kept, reports);
   const readyRows = rows.filter((r) => rosterReady(reports?.[r.athleteId], markFlags(marks, r.athleteId)));
   const canTick = data?.viewer?.role === 'owner';
@@ -104,12 +133,8 @@ export default function AdminAthletes({ bare = false, role = 'owner', onBack, on
           {ready ? (
             <>
               <Field label="Search" placeholder={SEARCH_PLACEHOLDER} value={search} onChange={changeSearch} style={{ marginTop: 12 }} />
-              {/* One line that scrolls sideways where the three do not fit: the cut-off third chip is the cue. */}
-              <div
-                role="group"
-                aria-label="Filter"
-                style={{ display: 'flex', flexWrap: 'nowrap', gap: 8, overflowX: 'auto', scrollbarWidth: 'none', margin: '10px -22px 0', padding: '0 22px' }}
-              >
+              {/* The four chips wrap onto a second line at narrow widths: none is scrolled out of view. */}
+              <div role="group" aria-label="Filter" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, margin: '10px 0 0' }}>
                 {[...ROSTER_FILTERS, REPORT_FILTER].map(([key, label]) => (
                   <button key={key} type="button" aria-pressed={filter === key} onClick={() => changeFilter(key)} style={chip(filter === key)}>
                     {label}
@@ -137,6 +162,7 @@ export default function AdminAthletes({ bare = false, role = 'owner', onBack, on
               textApproved={textApproved}
               owner={canTick}
               onReleased={(ids) => setReleasedNow((o) => ({ ...o, ...Object.fromEntries(ids.map((id) => [id, new Date()])) }))}
+              onRefreshed={onRefreshed}
             />
             {shown.length === 0 ? (missing > 0 ? null : (
               <Body size={12} tone={color.textTertiary}>{COUNT_EMPTY}</Body>
@@ -206,15 +232,30 @@ function AthleteRow({ row, marks, report, onOpenReport, viewer, canTick, onTick,
         {markControl(INTAKE_DOC_ID)}
         {markControl(FITNESS_DOC_ID)}
       </div>
-      {rosterLine(report, markFlags(marks, athleteId)) ? (
-        <div data-roster-report style={{ marginTop: 6 }}>
-          {onOpenReport ? (
-            <button type="button" onClick={() => onOpenReport(athleteId, name)} style={{ ...familyLink, margin: 0, padding: `${TAP_PAD}px 0` }}>{rosterLine(report, markFlags(marks, athleteId))}</button>
-          ) : (
-            <span style={{ font: `500 11px/${SMALL_LINE}px ${font.body}`, color: color.textSecondary, ...WRAP }}>{rosterLine(report, markFlags(marks, athleteId))}</span>
-          )}
-        </div>
-      ) : null}
+      <ReportLine report={report} flags={markFlags(marks, athleteId)} name={name} onOpen={onOpenReport ? () => onOpenReport(athleteId, name) : null} />
     </Card>
+  );
+}
+
+/** The intake report line of one row: released carries a check mark and normal weight; hidden stays muted. Named with its athlete. */
+function ReportLine({ report, flags, name, onOpen }) {
+  const line = rosterLine(report, flags);
+  if (!line) return null;
+  const released = rosterReleased(report);
+  const label = REPORT_COPY.reportLabel(name, line);
+  const text = (
+    <>
+      {released ? <span aria-hidden="true">✓ </span> : null}
+      {line}
+    </>
+  );
+  return (
+    <div data-roster-report style={{ marginTop: 6 }} aria-label={onOpen ? undefined : label} role={onOpen ? undefined : 'group'}>
+      {onOpen ? (
+        <button type="button" aria-label={label} onClick={onOpen} style={reportLine(released)}>{text}</button>
+      ) : (
+        <span style={{ ...reportLine(released), padding: 0, textDecoration: 'none' }}>{text}</span>
+      )}
+    </div>
   );
 }

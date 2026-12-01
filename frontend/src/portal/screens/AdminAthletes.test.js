@@ -375,12 +375,12 @@ test('while loading, and after a failed first load, the header has the title onl
   await failed.unmount();
 });
 
-test('the three filters sit on one line that scrolls sideways, with no visible scrollbar and chips that do not shrink', async () => {
+test('the filters wrap onto a second line instead of scrolling sideways (round 4, finding 9); each chip keeps its own text on one line', async () => {
   const r = await screen();
   const group = r.container.querySelector('[role="group"][aria-label="Filter"]');
-  expect(group.style.flexWrap).toBe('nowrap');
-  expect(group.style.overflowX).toBe('auto');
-  expect(group.style.scrollbarWidth).toBe('none');
+  expect(group.style.flexWrap).toBe('wrap');
+  expect(group.style.overflowX).toBe('');
+  expect(group.style.scrollbarWidth).toBeFalsy();
   for (const b of group.querySelectorAll('button')) {
     expect(b.style.flexShrink).toBe('0');
     expect(b.style.whiteSpace).toBe('nowrap');
