@@ -20,7 +20,7 @@ export const LIMITS = {
   ratingMin: 1, ratingMax: 5, // whole numbers only
   focusMax: 120, noteMax: 600, writerMax: 40,
   speedMin: 20, speedMax: 200, // mph
-  powerMin: 0, powerMax: 9999,
+  powerMin: 1, powerMax: 9999, // above 0: a power score of 0 is refused, like a speed of 0
 };
 
 /** The text document's limits (reportTexts/{reportId}). */
@@ -107,6 +107,9 @@ export function matchHeaders(header) {
 
 const isBlank = (cells) => cells.every((c) => String(c).trim() === '');
 export const firstNameOf = (name) => String(name ?? '').trim().split(/\s+/)[0] ?? '';
+
+/** Pure: a ready row that can be looked up: it has a first name and an email that is one, whatever its other problems. */
+export const canLookUp = (r) => !!(r.ready && r.firstName && EMAIL_RE.test(r.email));
 
 function parseRating(raw, label, errors) {
   const s = raw.trim();
@@ -197,12 +200,41 @@ export function pickAthlete(athletes, first) {
   return { athlete: hits[0] };
 }
 
+/** Pure: the lookup of one row from the family its email led to ({error} or {household, athletes}): the one athlete with the row's first name. */
+export function lookupRow(row, fam) {
+  if (fam.error) return { error: fam.error };
+  const pick = pickAthlete(fam.athletes, row.firstName);
+  return pick.error ? { error: pick.error } : { athlete: pick.athlete, household: fam.household };
+}
+
+const wordsOf = (name) => String(name ?? '').trim().split(/\s+/).filter(Boolean);
+const bare = (w) => String(w).replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '').toLowerCase();
+
+/**
+ * Pure: does the sheet's Name cell agree with the athlete found for the row's email?
+ * 'ok': the cell's last word is the athlete's last word, or one letter that starts it (no case, punctuation ignored).
+ * 'first-only': the cell has one word, or the athlete's record has no last name: only the first name was checked.
+ * 'mismatch': the cell has a surname that is not the athlete's.
+ * @return {'ok'|'first-only'|'mismatch'}
+ */
+export function surnameCheck(cell, athleteName) {
+  const c = wordsOf(cell);
+  const a = wordsOf(athleteName);
+  if (c.length < 2 || a.length < 2) return 'first-only';
+  const sheet = bare(c[c.length - 1]);
+  const last = bare(a[a.length - 1]);
+  if (sheet && last && (sheet === last || (sheet.length === 1 && sheet === [...last][0]))) return 'ok';
+  return 'mismatch';
+}
+
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const textsOf = (r) => [...AREAS.map((a) => r.focus[a]), r.notes.enjoyed, r.notes.swing, r.notes.coach, r.writtenBy].filter(Boolean);
 /** Pure: other athletes' first names (from the same file) that appear as whole words in this row's text. */
 export function mentionedNames(row, otherFirstNames) {
   const blob = textsOf(row.report).join('\n');
-  return [...new Set(otherFirstNames)].filter((n) => n && n.toLowerCase() !== row.firstName.toLowerCase()
+  const seen = new Set();
+  const once = otherFirstNames.filter((n) => n && !seen.has(n.toLowerCase()) && seen.add(n.toLowerCase())); // each name once, whatever its case
+  return once.filter((n) => n.toLowerCase() !== row.firstName.toLowerCase()
     && new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(n)}(?![\\p{L}\\p{N}])`, 'iu').test(blob));
 }
 
@@ -219,10 +251,14 @@ export function buildPlan({ rows, lookups, stored, allowTestFamily = false }) {
   const ready = rows.filter((r) => r.ready);
   const reasons = new Map(ready.map((r) => [r.rowNumber, [...r.errors]]));
   const found = new Map();
+  const firstOnly = new Set();
   for (const r of ready) {
     const l = lookups.get(r.rowNumber);
     if (!l || l.error) { if (l?.error) reasons.get(r.rowNumber).push(l.error); continue; }
     found.set(r.rowNumber, l);
+    const sn = surnameCheck(r.name, l.athlete.name);
+    if (sn === 'mismatch') reasons.get(r.rowNumber).push(`the sheet's surname does not match the athlete found for this email: sheet "${r.name}", athlete "${l.athlete.name}"`);
+    else if (sn === 'first-only') firstOnly.add(r.rowNumber);
     if ((l.household?.test === true || l.athlete.test === true) && !allowTestFamily) {
       reasons.get(r.rowNumber).push('this is a test family (pass --allow-test-family to import it)');
     }
@@ -246,7 +282,7 @@ export function buildPlan({ rows, lookups, stored, allowTestFamily = false }) {
   const refusals = ready.filter((r) => reasons.get(r.rowNumber).length).map((r) => ({ rowNumber: r.rowNumber, reasons: reasons.get(r.rowNumber) }));
   const names = ready.map((r) => r.firstName);
   const warnings = ready.filter((r) => r.report && !reasons.get(r.rowNumber).length)
-    .map((r) => ({ rowNumber: r.rowNumber, names: mentionedNames(r, names) })).filter((w) => w.names.length);
+    .map((r) => ({ rowNumber: r.rowNumber, names: mentionedNames(r, names), firstNameOnly: firstOnly.has(r.rowNumber) })).filter((w) => w.names.length || w.firstNameOnly);
   return { accepted, unchanged, refusals, warnings, rowsRead: rows.length, notReady: rows.length - ready.length };
 }
 
@@ -258,13 +294,16 @@ export function formatPlan(plan, { ignored = [], unknown = [], blank = 0 } = {})
   out.push(`Rows read ${plan.rowsRead}${blank ? ` (${blank} empty rows skipped)` : ''}; not ready ${plan.notReady}.`);
   const line = ({ row, athlete, kind }) => {
     const c = filledCount(row.report);
-    return `  row ${row.rowNumber}  sheet "${row.firstName}"  athlete ${initialOf(athlete.name)}  ${kind === 'new' ? 'new' : kind === 'replace' ? 'replaces the unreleased report' : 'unchanged'}  (${c.ratings} ratings, ${c.focus} focus lines, ${c.notes} notes, ${c.numbers} numbers)`;
+    return `  row ${row.rowNumber}  sheet "${row.name}"  athlete ${initialOf(athlete.name)}  ${kind === 'new' ? 'new' : kind === 'replace' ? 'replaces the unreleased report' : 'unchanged'}  (${c.ratings} ratings, ${c.focus} focus lines, ${c.notes} notes, ${c.numbers} numbers)`;
   };
   out.push(plan.accepted.length ? 'Would write:' : 'Nothing to write.');
   out.push(...plan.accepted.map(line));
   if (plan.unchanged.length) { out.push('Unchanged (already stored, not written):'); out.push(...plan.unchanged.map((u) => line({ ...u, kind: 'unchanged' }))); }
   if (plan.refusals.length) { out.push('Refused:'); out.push(...plan.refusals.map((f) => `  row ${f.rowNumber}: ${f.reasons.join('; ')}`)); }
-  if (plan.warnings.length) { out.push('Warnings:'); out.push(...plan.warnings.map((w) => `  row ${w.rowNumber}: the text mentions ${w.names.map((n) => `"${n}"`).join(', ')}, another athlete in this file`)); }
+  if (plan.warnings.length) { out.push('Warnings:'); out.push(...plan.warnings.map((w) => `  row ${w.rowNumber}: ${[
+    w.firstNameOnly ? "only the first name was checked (the sheet's Name cell or the athlete's record has no surname to compare)" : null,
+    w.names.length ? `the text mentions ${w.names.map((n) => `"${n}"`).join(', ')}, another athlete in this file` : null,
+  ].filter(Boolean).join('; ')}`)); }
   out.push(`Totals: ${plan.accepted.length} to write, ${plan.unchanged.length} unchanged, ${plan.refusals.length} refused, ${plan.warnings.length} warnings, ${plan.notReady} not ready.`);
   return out.join('\n');
 }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
-  COLUMNS, LIMITS, parseCsv, matchHeaders, readRows, firstNameOf, pickAthlete, mentionedNames, sameContent,
+  COLUMNS, LIMITS, parseCsv, matchHeaders, readRows, firstNameOf, pickAthlete, mentionedNames, sameContent, canLookUp, lookupRow, surnameCheck,
   buildPlan, formatPlan, reportDocument, buildReportWrites, parseImportArgs, REPORT_ID,
 } from '../lib/intake-report.mjs';
 
@@ -19,12 +19,7 @@ const FAMILIES = {
 };
 function lookupsFor(rows, families = FAMILIES) {
   const out = new Map();
-  for (const r of rows.filter((x) => x.ready && !x.errors.length)) {
-    const fam = families[r.email];
-    if (!fam) { out.set(r.rowNumber, { error: `no portal family for ${r.email}` }); continue; }
-    const pick = pickAthlete(fam.athletes, r.firstName);
-    out.set(r.rowNumber, pick.error ? { error: pick.error } : { athlete: pick.athlete, household: fam.household });
-  }
+  for (const r of rows.filter(canLookUp)) out.set(r.rowNumber, lookupRow(r, families[r.email] ?? { error: `no portal family for ${r.email}` }));
   return out;
 }
 const CONTENT_OF_JORDAN = { ratings: { a1: 1, a2: 1, a3: 1, a4: 1 }, focus: { a1: null, a2: null, a3: null, a4: null }, notes: { enjoyed: null, swing: null, coach: null }, predictedSpeed: 80, powerScore: 200, writtenBy: null };
@@ -147,9 +142,10 @@ test('a test family is refused unless --allow-test-family', () => {
 test('the warning: a row whose text holds the first name of another athlete in the file (whole word, any case)', () => {
   const { rows, plan } = fixturePlan();
   const sage = rowOf(rows, (r) => r.name === 'Sage P.');
-  assert.deepEqual(plan.warnings, [{ rowNumber: sage, names: ['Nico'] }]);
+  assert.deepEqual(plan.warnings, [{ rowNumber: sage, names: ['Nico'], firstNameOnly: false }]);
   const row = { firstName: 'Ava', report: { focus: { a1: 'works with MAX a lot', a2: null, a3: null, a4: null }, notes: { enjoyed: 'Maxine was there', swing: null, coach: null }, writtenBy: null } };
   assert.deepEqual(mentionedNames(row, ['Max', 'Maxine', 'Ava']), ['Max', 'Maxine']);
+  assert.deepEqual(mentionedNames({ firstName: 'Ava', report: { focus: { a1: 'Sky and SKY' }, notes: {}, writtenBy: null } }, ['Sky', 'SKY', 'sky']), ['Sky'], 'one name is listed once, whatever the case it was typed in');
   assert.deepEqual(mentionedNames({ ...row, report: { ...row.report, focus: { a1: 'Maximum effort' } } }, ['Max']), []);
   assert.deepEqual(mentionedNames({ firstName: 'Ava', report: { focus: {}, notes: { enjoyed: 'Ava did well' } } }, ['Ava']), []);
 });
@@ -172,8 +168,8 @@ test('the plan holds no rating, note or number, only names and counts', () => {
   const text = formatPlan(plan, { ignored: heads.ignored, unknown: heads.unknown, blank: 2 });
   assert.doesNotMatch(text, /SAMPLE|a comma|line break/);
   assert.doesNotMatch(text, /\b(88|90\.5|95|350|300)\b/);
-  assert.match(text, /row 2 {2}sheet "Nico" {2}athlete Nico W\. {2}new/);
-  assert.match(text, /row 3 {2}sheet "Sage" {2}athlete Sage P\. {2}replaces the unreleased report/);
+  assert.match(text, /row 2 {2}sheet "Nico Whitfield" {2}athlete Nico W\. {2}new/);
+  assert.match(text, /row 3 {2}sheet "Sage P." {2}athlete Sage P\. {2}replaces the unreleased report/);
   assert.match(text, /Ignored \(test columns, not imported\): Top Right \(kg\)/);
   assert.match(text, /Totals: 2 to write, 0 unchanged, \d+ refused, 1 warnings, 1 not ready\./);
 });
@@ -200,7 +196,7 @@ test('writes: hidden only, a released report is never in the list, importedAt is
 
 test('the limits block: the scale and the caps', () => {
   assert.deepEqual([LIMITS.ratingMin, LIMITS.ratingMax, LIMITS.focusMax, LIMITS.noteMax, LIMITS.writerMax], [1, 5, 120, 600, 40]);
-  assert.deepEqual([LIMITS.speedMin, LIMITS.speedMax, LIMITS.powerMin, LIMITS.powerMax], [20, 200, 0, 9999]);
+  assert.deepEqual([LIMITS.speedMin, LIMITS.speedMax, LIMITS.powerMin, LIMITS.powerMax], [20, 200, 1, 9999]);
 });
 
 test('a writer name over 40 characters, and one with a line break, are refused; blank is "not written"', () => {
@@ -230,4 +226,100 @@ test('parseImportArgs: --file needed, without --yes it is only a plan, unknown f
   assert.match(parseImportArgs(['--file']).error, /needs a value/);
   assert.match(parseImportArgs(['--file', 'a', '--file', 'b']).error, /only once/);
   assert.match(parseImportArgs(['--file', 'a', '--dry-run']).error, /Unknown argument: --dry-run/);
+});
+
+// ---- card 42 round 2: the surname, the duplicate pair, the power score, the name warning --------------------------
+
+const SKY = { household: { id: 'field', name: 'Field family' }, athletes: [{ id: 'sky-field', name: 'Sky Field' }, { id: 'moss', name: 'Moss Field' }] };
+const skyRows = (cells) => {
+  const heads = sheet()[0];
+  const base = sheet()[1];
+  const set = (rec, h, v) => rec.map((c, i) => (i === heads.indexOf(h) ? v : c));
+  const recs = [heads, ...cells.map((c) => {
+    let rec = set(base, 'Name', c.name ?? 'Sky Field');
+    rec = set(rec, 'Parent Sign-in Email', c.email ?? 'field@example.com');
+    rec = set(rec, 'Ready', 'yes');
+    if (c.rating != null) rec = set(rec, 'Scientist (1-5)', c.rating);
+    return rec;
+  })];
+  return readRows(recs, matchHeaders(heads).index).rows;
+};
+const planOf = (rows, families = { 'field@example.com': SKY }, stored = new Map()) => buildPlan({ rows, lookups: lookupsFor(rows, families), stored });
+
+test('surnameCheck: a full surname, an initial, an initial with a full stop, capitals and extra spaces, the last of three words', () => {
+  assert.equal(surnameCheck('Sky Field', 'Sky Field'), 'ok');
+  assert.equal(surnameCheck('Sky F', 'Sky Field'), 'ok');
+  assert.equal(surnameCheck('Sky F.', 'Sky Field'), 'ok');
+  assert.equal(surnameCheck('  sky   FIELD  ', 'Sky Field'), 'ok');
+  assert.equal(surnameCheck('SKY f.', 'Sky Field'), 'ok');
+  assert.equal(surnameCheck('Sky Lee Field', 'Sky Field'), 'ok', 'the last word of three is the one compared');
+  assert.equal(surnameCheck('Sky Field Lee', 'Sky Field'), 'mismatch', 'a middle word is not the surname');
+  assert.equal(surnameCheck('Sky Field,', 'Sky Field'), 'ok', 'surrounding punctuation is ignored');
+});
+
+test('surnameCheck: a different surname or a different initial is a mismatch; one word or no athlete surname is first-only', () => {
+  assert.equal(surnameCheck('Sky Moon', 'Sky Field'), 'mismatch');
+  assert.equal(surnameCheck('Sky M', 'Sky Field'), 'mismatch');
+  assert.equal(surnameCheck('Sky M.', 'Sky Field'), 'mismatch');
+  assert.equal(surnameCheck('Sky Fi', 'Sky Field'), 'mismatch', 'two letters are not an initial');
+  assert.equal(surnameCheck('Sky .', 'Sky Field'), 'mismatch', 'a stop alone is not an initial');
+  assert.equal(surnameCheck('Sky', 'Sky Field'), 'first-only');
+  assert.equal(surnameCheck('  Sky ', 'Sky Field'), 'first-only');
+  assert.equal(surnameCheck('Sky Field', 'Sky'), 'first-only');
+  assert.equal(surnameCheck('Sky Field', ''), 'first-only');
+});
+
+test('the plan: a sheet whose surname contradicts the athlete is refused with both names; the whole Name cell is printed for rows it writes', () => {
+  const rows = skyRows([{ name: 'Sky Moon' }, { name: 'Moss F.', email: 'field@example.com' }]);
+  const plan = planOf(rows);
+  assert.deepEqual(plan.accepted.map((a) => a.athlete.id), ['moss']);
+  assert.equal(plan.refusals.length, 1);
+  assert.match(plan.refusals[0].reasons.join('; '), /the sheet's surname does not match the athlete found for this email: sheet "Sky Moon", athlete "Sky Field"/);
+  const text = formatPlan(plan);
+  assert.match(text, /row 3 {2}sheet "Moss F\." {2}athlete Moss F\./);
+  assert.match(text, /row 2: the sheet's surname does not match/);
+});
+
+test('the plan: a one-word cell is accepted with a first-name-only warning; so is an athlete record with no surname; a full name has no such warning', () => {
+  const one = planOf(skyRows([{ name: 'Sky' }]));
+  assert.equal(one.accepted.length, 1);
+  assert.deepEqual(one.warnings, [{ rowNumber: 2, names: [], firstNameOnly: true }]);
+  assert.match(formatPlan(one), /Warnings:\n {2}row 2: only the first name was checked/);
+  const noSurname = planOf(skyRows([{ name: 'Sky Moon' }]), { 'field@example.com': { household: SKY.household, athletes: [{ id: 'sky-x', name: 'Sky' }] } });
+  assert.equal(noSurname.accepted.length, 1);
+  assert.equal(noSurname.warnings[0].firstNameOnly, true);
+  assert.deepEqual(planOf(skyRows([{ name: 'Sky Field' }])).warnings, []);
+});
+
+test('a row refused for a parse problem still counts as the same athlete: both rows of the pair are refused, and the bad one lists both reasons', () => {
+  const rows = skyRows([{ name: 'Sky Field', rating: '9' }, { name: 'Sky F.' }]);
+  assert.ok(rows.every(canLookUp), 'a row with a rating problem is still looked up');
+  const plan = planOf(rows);
+  assert.equal(plan.accepted.length, 0, 'the good row is not written to the child alone');
+  assert.equal(plan.refusals.length, 2);
+  const bad = plan.refusals.find((f) => f.rowNumber === 2).reasons.join('; ');
+  assert.match(bad, /Scientist rating is not a whole number/);
+  assert.match(bad, /rows 2 and 3 are the same athlete \(sky-field\); neither is written/);
+  assert.match(plan.refusals.find((f) => f.rowNumber === 3).reasons.join('; '), /rows 2 and 3 are the same athlete/);
+});
+
+test('canLookUp: a ready row with a first name and an email is looked up whatever else is wrong; a row without either, or not ready, is not', () => {
+  const [good, badRating] = skyRows([{ name: 'Sky Field' }, { name: 'Sky Field', rating: 'x' }]);
+  assert.equal(canLookUp(good), true);
+  assert.equal(canLookUp(badRating), true);
+  assert.equal(canLookUp({ ...good, email: 'not an email' }), false);
+  assert.equal(canLookUp({ ...good, firstName: '' }), false);
+  assert.equal(canLookUp({ ...good, ready: false }), false);
+});
+
+test('a power score of 0 is refused; 1 and a decimal are accepted; a speed of 0 stays refused', () => {
+  const heads = sheet()[0];
+  const base = sheet()[1];
+  const mk = (h, v) => readRows([heads, base.map((c, i) => (i === heads.indexOf(h) ? v : c))], matchHeaders(heads).index).rows[0].errors.join('; ');
+  assert.match(mk('Power Score', '0'), /Power Score is not a number from 1 to 9999/);
+  assert.equal(mk('Power Score', '1'), '');
+  assert.equal(mk('Power Score', '412.5'), '');
+  assert.equal(mk('Power Score', '9999'), '');
+  assert.match(mk('Power Score', '10000'), /Power Score is not a number/);
+  assert.match(mk('Predicted CHS (mph)', '0'), /Predicted CHS is not a number/);
 });

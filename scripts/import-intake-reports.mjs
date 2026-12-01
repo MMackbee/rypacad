@@ -28,7 +28,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveTarget, queryCollection, eqFilter, getDoc, docName, fsFields, fsDecode, commit, PROJECT_ID } from './lib/firestore-rest.mjs';
 import {
-  REPORT_ID, parseCsv, matchHeaders, readRows, pickAthlete, buildPlan, formatPlan, buildReportWrites, parseImportArgs,
+  REPORT_ID, parseCsv, matchHeaders, readRows, canLookUp, lookupRow, buildPlan, formatPlan, buildReportWrites, parseImportArgs,
 } from './lib/intake-report.mjs';
 
 const USAGE = 'Usage: node scripts/import-intake-reports.mjs --file <csv> [--prod] [--allow-test-family] [--yes]\nWithout --yes it only prints its plan and writes nothing.';
@@ -56,7 +56,7 @@ export async function main(argv = process.argv.slice(2)) {
   const target = await resolveTarget({ prod: args.prod });
   console.log(`Target: ${target.label}${args.yes ? '' : ' (plan only, nothing is written)'}`);
 
-  // Each ready row without a parse problem: sign-in email -> household -> the one athlete with that first name.
+  // Each ready row with a first name and an email, whatever its other problems: sign-in email -> household -> the one athlete with that first name.
   const lookups = new Map();
   const families = new Map();
   const familyOf = async (email) => {
@@ -74,11 +74,8 @@ export async function main(argv = process.argv.slice(2)) {
     families.set(email, fam);
     return fam;
   };
-  for (const r of rows.filter((x) => x.ready && !x.errors.length)) {
-    const fam = await familyOf(r.email);
-    if (fam.error) { lookups.set(r.rowNumber, { error: fam.error }); continue; }
-    const pick = pickAthlete(fam.athletes, r.firstName);
-    lookups.set(r.rowNumber, pick.error ? { error: pick.error } : { athlete: pick.athlete, household: fam.household });
+  for (const r of rows.filter(canLookUp)) {
+    lookups.set(r.rowNumber, lookupRow(r, await familyOf(r.email)));
   }
   // The stored report of every athlete found, read once, with its update time for the write.
   const stored = new Map();
