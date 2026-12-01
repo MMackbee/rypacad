@@ -26,8 +26,8 @@ test('fix 1: a one-letter last word on either side is held when it agrees with t
 });
 
 test('fix 1: a full surname that is the same word is verified; another surname is refused', () => {
-  assert.equal(nameGrade('Sky Parker', 'Sky Parker').grade, 'verified');
-  assert.equal(nameGrade('sky PARKER', 'Sky Parker').grade, 'verified');
+  assert.equal(nameGrade('Sky Parker', 'Sky Parker', ['parker']).grade, 'verified');
+  assert.equal(nameGrade('sky PARKER', 'Sky Parker', ['parker']).grade, 'verified');
   assert.equal(nameGrade('Sky Parks', 'Sky Parker').grade, 'refused');
 });
 

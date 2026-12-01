@@ -156,7 +156,7 @@ test('2,000 made-up rows: the plan is built in well under a second, and finds th
   const families = {};
   const rows = Array.from({ length: 2000 }, (_, i) => {
     const email = `p${i}@example.com`;
-    families[email] = { household: { id: `h${i}` }, athletes: [{ id: `k${i}`, name: `${NAMES[i]} Sample` }] };
+    families[email] = { household: { id: `h${i}`, name: 'Sample family' }, athletes: [{ id: `k${i}`, name: `${NAMES[i]} Sample` }] };
     return goodRow(`${NAMES[i]} Sample`, email, { 'What We Enjoyed': i === 7 ? `MADEUP played with ${NAMES[8]} and ${NAMES[1999]} today` : 'MADEUP enjoyed' });
   });
   const records = parseCsv(csv(rows));

@@ -20,8 +20,6 @@ const NAMES = [
   ['p', 1], ['l', 1], ['x', 1], ['д', 1], ['β', 1], ['王', 1], ['李明', 2], ['007', 0], ['42', 0],
 ];
 export const SUFFIX_WORDS = ['jr', 'sr', 'junior', 'senior', 'ii', 'iii', 'iv', '2nd', '3rd', '4th'];
-const LETTERS = new Map(NAMES);
-for (const s of SUFFIX_WORDS) LETTERS.set(s, [...s].filter((c) => /\p{L}/u.test(c)).length);
 const VOCAB = [...NAMES.map(([w]) => w), ...SUFFIX_WORDS, ...SUFFIX_WORDS];
 
 const pick = (r, list) => list[Math.floor(r() * list.length)];
@@ -59,22 +57,62 @@ function other(r, a) {
   return b;
 }
 
+// Words a person reads as a suffix that the old list leaves out.
+const MORE_SUFFIXES = ['jnr', 'snr', 'vi', 'vii', 'v', '5th', '1st', 'j.r.', 'jr/sr', 'esq', 'tbd'];
+// The family's surname words come from this pool; the last five are not valid ones (one letter, a digit, a lone symbol) and are dropped.
+const FAMILY_POOL = ['pike', 'stone', 'wren', 'parker', 'muñoz', 'αλφα', 'мира', 'lee', 'dot', 'al', 'o’brien', 'jr', 'senior', 'jnr', 'vi', 'p', 'x', '7', '2nd', '王'];
+const FAMILY_VALID = (w) => ((w.match(/\p{L}/gu) ?? []).length >= 2) && !/\d/.test(w);
+const VOCAB2 = [...VOCAB, ...MORE_SUFFIXES, ...FAMILY_POOL];
+const ALL_SUFFIXES = [...SUFFIX_WORDS, ...MORE_SUFFIXES];
+
+const sample = (r, list, n) => Array.from({ length: n }, () => pick(r, list));
+
+/** A household as the portal stores one: a guardian name (first name, then surname words) and a name that holds the word "family". */
+function householdOf(r) {
+  const fam = sample(r, FAMILY_POOL, Math.floor(r() * 4));
+  const cut = Math.floor(r() * (fam.length + 1));
+  const guardianWords = fam.slice(0, cut);
+  const nameWords = fam.slice(cut);
+  const given = r() < 0.2 ? pick(r, FAMILY_POOL) : 'dana'; // a first name is never a surname word, even when it looks like one
+  nameWords.splice(Math.floor(r() * (nameWords.length + 1)), 0, 'family');
+  const k = r();
+  const household = {};
+  if (k < 0.9) household.guardian = { name: render(r, [given, ...guardianWords]) };
+  if (k < 0.1 || k > 0.2) household.name = render(r, nameWords);
+  const kept = [...(household.guardian ? guardianWords : []), ...(household.name ? nameWords.filter((w) => w !== 'family') : [])];
+  return { household, family: new Set(kept.filter(FAMILY_VALID)) };
+}
+
+/** One side's words: a first name, 0 to 3 more words with the tail often suffix-like; sometimes a family word is put in after the first. */
+function sideWords(r, family) {
+  const out = [pick(r, VOCAB2)];
+  const more = Math.floor(r() * 4);
+  for (let i = 0; i < more; i++) out.push(r() < 0.35 ? pick(r, ALL_SUFFIXES) : pick(r, VOCAB2));
+  const fam = [...family];
+  if (fam.length && r() < 0.7) {
+    out.splice(1 + Math.floor(r() * out.length), 0, pick(r, fam));
+    if (r() < 0.4) out.push(pick(r, ALL_SUFFIXES));
+  }
+  return out;
+}
+
 export function* namePairs(count, seed) {
   const r = rng(seed);
   for (let n = 0; n < count; n++) {
-    const a = words(r);
+    const { household, family } = householdOf(r);
+    const a = sideWords(r, family);
     const b = other(r, a);
-    yield { a, b, cell: render(r, a), athlete: render(r, b) };
+    yield { a, b, cell: render(r, a), athlete: render(r, b), household, family };
   }
 }
 
 /**
  * The rule, written from the words alone: a pair may be verified only if the two word lists are equal, there are two or more words,
- * and, counting from the end past any suffix words, there is a word of two or more letters that is not the first word.
+ * and some word after the first is one of the family's surname words with only words that are not the family's after it.
  */
-export function mayBeVerified(a, b) {
+export function mayBeVerified(a, b, family) {
   if (a.length < 2 || a.length !== b.length || !a.every((w, i) => w === b[i])) return false;
   let i = a.length - 1;
-  while (i >= 0 && SUFFIX_WORDS.includes(a[i])) i--;
-  return i >= 1 && LETTERS.get(a[i]) >= 2;
+  while (i >= 1 && !family.has(a[i])) i--;
+  return i >= 1;
 }

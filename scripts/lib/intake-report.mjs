@@ -13,9 +13,9 @@
  */
 
 import { visible } from './intake-csv.mjs';
-import { confirmWords, lookupRow, nameGrade, wordsOf } from './intake-match.mjs';
+import { confirmWords, familySurnameWords, lookupRow, nameGrade, wordsOf } from './intake-match.mjs';
 
-export { comparableWords, confirmCode, confirmWords, lookupRow, nameGrade, pickAthlete, qualifyAccount, resolveFamily, usersForEmail, wordsOf } from './intake-match.mjs';
+export { comparableWords, confirmCode, confirmWords, familySurnameWords, lookupRow, nameGrade, pickAthlete, qualifyAccount, resolveFamily, usersForEmail, wordsOf } from './intake-match.mjs';
 
 export { decodeUtf8, parseCsv, checkCells, visible } from './intake-csv.mjs';
 export const noteColumns = (index) => ['notes.enjoyed', 'notes.swing', 'notes.coach'].map((k) => index[k]);
@@ -260,7 +260,7 @@ export function buildPlan({ rows, lookups, stored, allowTestFamily = false, conf
     const l = lookups.get(r.rowNumber);
     if (!l || l.error) { if (l?.error) reasons.get(r.rowNumber).push(l.error); continue; }
     found.set(r.rowNumber, l);
-    const g = nameGrade(r.name, l.athlete.name);
+    const g = nameGrade(r.name, l.athlete.name, familySurnameWords(l.household));
     if (g.grade === 'refused') reasons.get(r.rowNumber).push(g.why ?? "the sheet's surname does not match the athlete found for this email");
     else grades.set(r.rowNumber, g);
     if ((l.household?.test === true || l.athlete.test === true) && !allowTestFamily) {
@@ -335,7 +335,7 @@ export function formatPlan(plan, { ignored = [], unknown = [], blank = 0 } = {})
   const waiting = (plan.held ?? []).filter((h) => !h.confirmed);
   if (waiting.length) {
     out.push('Held for your confirmation (not written):');
-    for (const h of waiting) out.push(`  row ${h.row.rowNumber}  sheet "${h.row.name}"  athlete ${whoIs(h.athlete, h.household)}  id ${h.athlete.id}`, `    ${h.why}`, `    to write this row, add: --confirm ${h.words}`);
+    for (const h of waiting) out.push(`  row ${h.row.rowNumber}  sheet "${h.row.name}"  athlete ${whoIs(h.athlete, h.household)}  family surname words: ${familySurnameWords(h.household).join(', ') || 'none'}  id ${h.athlete.id}`, `    ${h.why}`, `    to write this row, add: --confirm ${h.words}`);
     out.push('Check each row against your sheet first: the Name cell does not prove the athlete is the child you mean. The words belong to the row as it reads now; if the row changes, run the plan again.');
   }
   const unused = unusedConfirmMessage(plan);

@@ -70,8 +70,8 @@ test('item 1: a parent account beside a child login on the same email is used fo
 });
 
 test('item 2: nameGrade is verified, held or refused, from one function', () => {
-  assert.deepEqual(nameGrade('Sky Field', 'Sky Field'), { grade: 'verified' });
-  for (const cell of ['sky field', '  SKY   field ', 'Sky Field,', 'Sky "Field"']) assert.equal(nameGrade(cell, 'Sky Field').grade, 'verified', cell);
+  assert.deepEqual(nameGrade('Sky Field', 'Sky Field', ['field']), { grade: 'verified' });
+  for (const cell of ['sky field', '  SKY   field ', 'Sky Field,', 'Sky "Field"']) assert.equal(nameGrade(cell, 'Sky Field', ['field']).grade, 'verified', cell);
   assert.equal(nameGrade('Sky Lee Field', 'Sky Field').grade, 'held', 'a middle name on one side only is held');
   assert.equal(nameGrade('Sky Field Lee', 'Sky Field').grade, 'refused', 'a last word that is another surname is refused');
   for (const cell of ['Sky Moon', 'Sky Fi']) assert.equal(nameGrade(cell, 'Sky Field').grade, 'refused', cell);
@@ -182,8 +182,8 @@ test('item 4: the plan lists what is held, with the id and the exact words to co
   const plan = await planFor([SKY, ['Moss', 'mia@example.com'], ['Bare Lee', 'mia@example.com'], ['Zed Lee', 'mia@example.com']]);
   const text = formatPlan(plan);
   assert.match(text, /Held for your confirmation \(not written\):/);
-  assert.match(text, /row 3 {2}sheet "Moss" {2}athlete Moss Lee, Lee family {2}id lee-moss\n {4}the Name cell has no surname/);
-  assert.match(text, /row 4 {2}sheet "Bare Lee" {2}athlete Bare, Lee family {2}id lee-bare\n {4}the athlete's record has no surname/);
+  assert.match(text, /row 3 {2}sheet "Moss" {2}athlete Moss Lee, Lee family {2}family surname words: lee {2}id lee-moss\n {4}the Name cell has no surname/);
+  assert.match(text, /row 4 {2}sheet "Bare Lee" {2}athlete Bare, Lee family {2}family surname words: lee {2}id lee-bare\n {4}the athlete's record has no surname/);
   assert.doesNotMatch(text, /To write all of the held rows/);
   assert.match(text, new RegExp(`to write this row, add: --confirm ${cw('lee-moss', 'Moss')}\n`));
   assert.match(text, new RegExp(`to write this row, add: --confirm ${cw('lee-bare', 'Bare Lee')}\n`));

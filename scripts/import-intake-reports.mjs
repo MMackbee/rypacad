@@ -24,7 +24,8 @@
  * (a parent with a household, or an adult who signed up for themselves; a child's
  * own login and staff accounts are not: scripts/lib/intake-match.mjs). A Name cell
  * is verified only when it is the athlete's whole name on the portal (same words,
- * no case or punctuation); a row whose surname differs is refused. When only the
+ * no case or punctuation) and ends with the family's surname as the household record has it;
+ * a row whose surname differs is refused. When only the
  * first name could be matched (a one-word cell, an initial, a suffix where a
  * surname should be, a middle name or suffix on one side only, a record with no
  * surname) the row is HELD:

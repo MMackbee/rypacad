@@ -194,7 +194,7 @@ test('the plan holds no rating, note or number, only names and counts', async ()
   assert.doesNotMatch(text, /SAMPLE|a comma|line break/);
   assert.doesNotMatch(text, /\b(88|90\.5|95|350|300)\b/);
   assert.match(text, /row 2 {2}sheet "Nico Whitfield" {2}athlete Nico Whitfield, Whitfield family {2}new/);
-  assert.match(text, /Held for your confirmation \(not written\):\n {2}row 3 {2}sheet "Sage P\." {2}athlete Sage Parker, Parker family {2}id sage-parker/);
+  assert.match(text, /Held for your confirmation \(not written\):\n {2}row 3 {2}sheet "Sage P\." {2}athlete Sage Parker, Parker family {2}family surname words: parker {2}id sage-parker/);
   assert.match(text, /Ignored \(test columns, not imported\): Top Right \(kg\)/);
   assert.match(text, /Totals: 2 to write, 5 held, 0 unchanged, \d+ refused, 1 warnings, 1 not ready\./);
 });
@@ -272,7 +272,7 @@ const skyRows = (cells) => {
 const planOf = async (rows, families = { 'field@example.com': SKY }, stored = new Map()) => buildPlan({ rows, lookups: await lookupsFor(rows, families), stored });
 
 test('nameGrade: the same whole name, capitals and extra spaces and surrounding punctuation ignored, is verified', () => {
-  for (const cell of ['Sky Field', '  sky   FIELD  ', 'Sky Field,']) assert.equal(nameGrade(cell, 'Sky Field').grade, 'verified', cell);
+  for (const cell of ['Sky Field', '  sky   FIELD  ', 'Sky Field,']) assert.equal(nameGrade(cell, 'Sky Field', ['field']).grade, 'verified', cell);
   assert.equal(nameGrade('Sky Lee Field', 'Sky Field').grade, 'held', 'a middle name on one side only is held');
   assert.equal(nameGrade('Sky Field Lee', 'Sky Field').grade, 'refused', 'a last word that is another surname is refused');
 });

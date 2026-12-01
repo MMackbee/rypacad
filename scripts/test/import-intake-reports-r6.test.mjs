@@ -102,7 +102,7 @@ test('a short row is never ready and is counted among the rows not ready', async
   const { rows } = readRows(recs, matchHeaders(recs[0]).index);
   assert.equal(rows[0].ready, false);
   assert.equal(rows[1].ready, true);
-  const fam = { 'b@example.com': { household: { id: 'h' }, athletes: [{ id: 'z', name: 'Zed Quill' }] } };
+  const fam = { 'b@example.com': { household: { id: 'h', name: 'Quill family' }, athletes: [{ id: 'z', name: 'Zed Quill' }] } };
   const plan = buildPlan({ rows, lookups: await lookupReadyRows(rows, async (e) => fam[e]), stored: new Map() });
   assert.equal(plan.notReady, 1);
   assert.equal(plan.accepted.length, 1);

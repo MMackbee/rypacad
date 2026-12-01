@@ -18,6 +18,8 @@ const rowsOf = (pairs) => readRows([HEAD, ...pairs.map(([name, email], i) => HEA
 // ---- fix 1: one definition of each grade ---------------------------------------------------------------------------
 
 // [sheet cell, athlete's name on the portal, grade, a piece of the reason when it is held]
+// The surname words of the made-up families the verified rows belong to.
+const FAMILY_WORDS = ['parker', 'pike', 'ng', 'muñoz', 'strasse'];
 const TABLE = [
   // verified: the same list of words, two or more, the last of two or more letters
   ['Sky Parker', 'Sky Parker', 'verified'],
@@ -77,7 +79,7 @@ const TABLE = [
 
 test('fix 1: nameGrade gives each pair of names one grade, and says what differs when it holds the row', () => {
   for (const [cell, record, grade, why] of TABLE) {
-    const g = nameGrade(cell, record);
+    const g = nameGrade(cell, record, FAMILY_WORDS);
     assert.equal(g.grade, grade, `"${cell}" against "${record}"`);
     if (grade === 'held') {
       assert.ok(g.why, `"${cell}" against "${record}" says why`);
@@ -93,8 +95,8 @@ test('fix 1: only a whole name that is the same whole name, with a surname and n
     for (const b of names) {
       const wa = words(a);
       const core = wa.filter((w) => !['jr', 'sr'].includes(w));
-      const wanted = JSON.stringify(wa) === JSON.stringify(words(b)) && wa.length >= 2 && wa[wa.length - 1].length >= 2 && core.length >= 2;
-      assert.equal(nameGrade(a, b).grade === 'verified', wanted, `"${a}" against "${b}"`);
+      const wanted = JSON.stringify(wa) === JSON.stringify(words(b)) && wa.length >= 2 && wa[wa.length - 1].length >= 2 && core.length >= 2 && wa.slice(1).some((w) => FAMILY_WORDS.includes(w));
+      assert.equal(nameGrade(a, b, FAMILY_WORDS).grade === 'verified', wanted, `"${a}" against "${b}"`);
     }
   }
 });
@@ -131,7 +133,7 @@ test('fix 2: every row the plan writes, holds, leaves unchanged or refuses for i
   const text = formatPlan(plan);
   assert.match(text, /row 2 {2}sheet "Max Pike Jr" {2}athlete Max Pike Jr, Pike family {2}new/);
   assert.match(text, /row 3 {2}sheet "sky PIKE" {2}athlete Sky Pike, Pike family {2}unchanged/);
-  assert.match(text, /row 4 {2}sheet "Dot P\." {2}athlete Dot Pike, Pike family {2}id pike-dot/);
+  assert.match(text, /row 4 {2}sheet "Dot P\." {2}athlete Dot Pike, Pike family {2}family surname words: pike {2}id pike-dot/);
   assert.match(text, /row 5: the sheet's surname does not match .*\(sheet "Ann Poole", athlete Ann Pike, Pike family\)/);
   assert.doesNotMatch(text, /athlete [A-Z][a-z]+ [A-Z]\.(?!,)/, 'no first name and initial stands for an athlete');
 });

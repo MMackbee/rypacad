@@ -15,7 +15,7 @@ const rowsOf = (pairs) => readRows([HEAD, ...pairs.map(([name, email], i) => HEA
   Name: name, 'Parent Sign-in Email': email, Ready: 'yes', 'Scientist (1-5)': '4', 'What We Enjoyed': `Sample note ${i}`,
 }[h] ?? '')))], INDEX).rows;
 
-const LARK = { id: 'h-lark', name: 'Lark family' };
+const LARK = { id: 'h-lark', name: 'Lark family', guardian: { name: 'Pat Lark O’Brien' } };
 const ATHLETES = [
   { id: 'lark-kit', name: 'Kit Lark', householdId: 'h-lark' },
   { id: 'lark-sky', name: 'Sky Lark', householdId: 'h-lark' },
@@ -150,7 +150,7 @@ const SAME = [
   ['Éla Ruiz', 'ÉLA RUIZ'],
 ];
 test('item 4: apostrophe-like marks, dash-like marks and letter case are read as one name', () => {
-  for (const [a, b] of SAME) assert.equal(nameGrade(a, b).grade, 'verified', `"${a}" against "${b}"`);
+  for (const [a, b] of SAME) assert.equal(nameGrade(a, b, ["o'brien", 'brook-hart', 'strasse', 'ruiz']).grade, 'verified', `"${a}" against "${b}"`);
 });
 
 test('item 4: a hyphenated surname is not the same name as the same two words with a space, and a different letter is still different', () => {
@@ -172,7 +172,7 @@ test('item 5: the plan prints whole names and no rating, note or number', async 
   const plan = await planFor([['Kit', PAT], ['Sky L.', PAT], ['Dee O\'Brien', PAT]], new Set([confirmWords('lark-sky', 'Sky L.', PAT)]));
   const text = formatPlan(plan);
   assert.match(text, /athlete Dee O’Brien, Lark family/);
-  assert.match(text, /athlete Kit Lark, Lark family {2}id lark-kit/);
+  assert.match(text, /athlete Kit Lark, Lark family {2}family surname words: lark, o'brien {2}id lark-kit/);
   assert.doesNotMatch(text, /Sample note|\b4\b notes/);
 });
 
