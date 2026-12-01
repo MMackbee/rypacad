@@ -86,13 +86,14 @@ test('fix 1: nameGrade gives each pair of names one grade, and says what differs
   }
 });
 
-test('fix 1: only a whole name that is the same whole name is verified', () => {
+test('fix 1: only a whole name that is the same whole name, with a surname and not just a suffix, is verified', () => {
   const names = ['Sky Parker', 'Sky Ann Parker', 'Sky P.', 'Sky', 'Max Pike Jr', 'Max Pike', 'Max Jr', 'Al Ng', 'Al Ny', 'Dot L', 'Sky Lee Parker'];
   const words = (n) => n.toLowerCase().replace(/[.,"]/g, '').split(/\s+/).filter(Boolean);
   for (const a of names) {
     for (const b of names) {
       const wa = words(a);
-      const wanted = JSON.stringify(wa) === JSON.stringify(words(b)) && wa.length >= 2 && wa[wa.length - 1].length >= 2;
+      const core = wa.filter((w) => !['jr', 'sr'].includes(w));
+      const wanted = JSON.stringify(wa) === JSON.stringify(words(b)) && wa.length >= 2 && wa[wa.length - 1].length >= 2 && core.length >= 2;
       assert.equal(nameGrade(a, b).grade === 'verified', wanted, `"${a}" against "${b}"`);
     }
   }

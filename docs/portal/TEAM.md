@@ -3862,8 +3862,9 @@ cannot be released; with no usable text at all they see marked stand-in text.
   surrounding punctuation, empty words dropped, and case folded so that words a person
   would call the same word agree ("Straße" and "STRASSE"); a hyphenated surname is still
   not the same name as the same two words with a space. Verified: the two
-  are then the same list of words, two or more of them, and the last has two or more
-  letters; nothing else is verified, and it is written as before. Refused: both names
+  are then the same list of words, two or more of them, and the name has a real
+  surname (defined next); a name that is only a suffix after the first word (Max Jr)
+  is held. Nothing else is verified, and it is written as before. Refused: both names
   have a real surname and the surnames differ (a real surname is the last word once
   a generational suffix such as Jr, Sr, II, III, IV, 2nd, 3rd or 4th is set aside,
   when it has two or more letters and is not the first word), or one side gives only

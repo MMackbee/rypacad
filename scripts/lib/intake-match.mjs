@@ -50,7 +50,7 @@ function surnameOf(words) {
 /**
  * Pure: how the sheet's Name cell stands against the athlete found for the row's email. Both names are first made comparable
  * (comparableWords). One definition of each grade:
- * verified: the two are the same list of words, two or more of them, the last with two or more letters. Nothing else.
+ * verified: the two are the same list of words, two or more of them, and each side has a real surname (defined below). Nothing else.
  * refused: both have a real surname and the surnames differ; or one side gives only an initial for the surname and it is not the first
  *   letter of the other side's surname (or initial). A real surname is the last word once generational suffix words
  *   (jr, sr, junior, senior, ii, iii, iv, 2nd, 3rd, 4th) are set aside, when it has two or more letters and is not the first word.
@@ -64,7 +64,7 @@ export function nameGrade(cell, athleteName) {
   const a = comparableWords(athleteName);
   const sheet = surnameOf(c);
   const rec = surnameOf(a);
-  if (c.length >= 2 && c.length === a.length && c.every((w, i) => w === a[i]) && lettersIn(c[c.length - 1]) >= 2) return { grade: 'verified' };
+  if (c.length >= 2 && c.length === a.length && c.every((w, i) => w === a[i]) && sheet.kind === 'real' && rec.kind === 'real') return { grade: 'verified' };
   if (sheet.kind === 'real' && rec.kind === 'real' && sheet.last !== rec.last) return { grade: 'refused' };
   const wrongInitial = (side, other, who, whose) => (side.kind === 'initial' && (other.kind === 'real' || other.kind === 'initial') && side.last !== [...other.last][0]
     ? { grade: 'refused', why: `${who} gives only the initial "${side.last.toUpperCase()}" for the surname, which is not the first letter of ${whose} surname` } : null);
