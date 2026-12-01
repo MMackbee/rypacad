@@ -229,10 +229,12 @@ describe('the report filter and the count line', () => {
   const rowsOf = [{ athleteId: 'a' }, { athleteId: 'b' }, { athleteId: 'c' }, { athleteId: 'd' }];
   const both = { parallaxIntake: mark(), fitnessAssessment: mark() };
   const marksOf = { a: both, b: both, c: { parallaxIntake: mark(), fitnessAssessment: null }, d: both };
-  const reports = { a: { status: 'hidden' }, b: { status: 'released' }, c: { status: 'hidden' }, d: null };
+  const at = { seconds: 1764790440, nanoseconds: 0 }; // a hidden report is ready only with an import time
+  const reports = { a: { status: 'hidden', importedAt: at }, b: { status: 'released' }, c: { status: 'hidden', importedAt: at }, d: null };
 
   test('Report ready keeps hidden reports whose athlete has both marks, nothing else', () => {
     expect(filterRows(rowsOf, 'report', marksOf, undefined, reports).map((r) => r.athleteId)).toEqual(['a']);
+    expect(filterRows(rowsOf, 'report', marksOf, undefined, { ...reports, a: { status: 'hidden' } })).toEqual([]); // no import time: not ready
     expect(filterRows(rowsOf, 'report', marksOf, undefined, undefined)).toEqual([]);
     expect(filterRows(rowsOf, 'report', { ...marksOf, a: undefined }, undefined, reports)).toEqual([]);
   });

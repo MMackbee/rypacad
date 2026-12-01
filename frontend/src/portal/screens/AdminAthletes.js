@@ -6,8 +6,8 @@ import Field from '../components/Field';
 import PhoneFrame from '../components/PhoneFrame';
 import ParallaxTick from '../components/combine/ParallaxTick';
 import ReleaseAll from '../components/report/ReleaseAll';
-import { useTextApproved } from '../hooks/seasonReport';
-import { ROSTER as REPORT_COPY, rosterLine, rosterReady, rosterReleased } from '../data/seasonReport';
+import { readRecord, useTextApproved } from '../hooks/seasonReport';
+import { ROSTER as REPORT_COPY, readRevOf, rosterLine, rosterReady, rosterReleased } from '../data/seasonReport';
 import { BackLink, Body, Card, ErrorNotice, ScreenTitle } from '../components/Primitives';
 import { academyDateISO } from '../data/calendar';
 import { FITNESS_DOC_ID, INTAKE_DOC_ID, markWords } from '../data/combine';
@@ -125,6 +125,9 @@ export default function AdminAthletes({ bare = false, role = 'owner', onBack, on
   const shown = filterRows(searchRows(rows, search), filter, marks, kept, reports);
   const readyRows = rows.filter((r) => rosterReady(reports?.[r.athleteId], markFlags(marks, r.athleteId)));
   const canTick = data?.viewer?.role === 'owner';
+  // Which import of each report this account opened on this device (the report page keeps it): a small local read each time the list is drawn.
+  const viewerUid = data?.viewer?.uid;
+  const reads = canTick ? readRecord(viewerUid) : [];
   const missing = missingMarks(rows, marks);
   const ready = !loading && !error;
 
@@ -163,7 +166,7 @@ export default function AdminAthletes({ bare = false, role = 'owner', onBack, on
               {countLine({ rows, shown, marks, reports })}
             </div>
             <ReleaseAll
-              ready={readyRows.map((r) => ({ athleteId: r.athleteId, householdId: r.householdId, name: r.name, rev: reports?.[r.athleteId]?.importedAt }))}
+              ready={readyRows.map((r) => ({ athleteId: r.athleteId, householdId: r.householdId, name: r.name, rev: reports?.[r.athleteId]?.importedAt, seen: readRevOf(reads, r.athleteId) }))}
               textApproved={textApproved}
               owner={canTick}
               onReleased={(ids) => setReleasedNow((o) => ({ ...o, ...Object.fromEntries(ids.map((id) => [id, new Date()])) }))}

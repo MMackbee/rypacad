@@ -46,7 +46,9 @@ beforeEach(() => {
 
 const screen = (props) => renderScreen(<AdminAthletes bare role="owner" onBack={() => {}} onOpenHousehold={() => {}} {...props} />);
 
-const READY = { status: 'hidden', releasedAt: null };
+// Imported 2026-12-03 2:14 PM on the academy's clock.
+const IMPORTED = { seconds: Date.UTC(2026, 11, 3, 20, 14) / 1000, nanoseconds: 0 };
+const READY = { status: 'hidden', releasedAt: null, importedAt: IMPORTED };
 const withReports = (reports, viewer = OWNER) => {
   const d = baseData(viewer);
   d.marks['a-ada'] = { parallaxIntake: mark('Luke'), fitnessAssessment: mark('Pat', 'u-owner') };
@@ -59,10 +61,12 @@ test('each row shows the report line: ready, waiting on a mark, released with a 
   const r = await screen({ onOpenReport: () => {} });
   const lines = [...r.container.querySelectorAll('[data-roster-report]')].map((n) => n.textContent);
   // Finding 1 (round 4): released carries a check mark (hidden does not); finding 14: the control is named with its athlete.
-  expect(lines).toEqual(['Hidden · waiting on Fitness', 'Hidden · ready to release', '✓ Released Dec 2']);
+  expect(lines).toEqual([
+    expect.stringMatching(/^Hidden · waiting on Fitness · imported Dec 3, 2:14.PM$/), expect.stringMatching(/^Hidden · ready to release · imported Dec 3, 2:14.PM$/), '✓ Released Dec 2',
+  ]);
   const buttons = [...r.container.querySelectorAll('[data-roster-report] button')];
   expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual([
-    'Intake report, Dana Kim: Hidden · waiting on Fitness', 'Intake report, Ada Moss: Hidden · ready to release', 'Intake report, Bo Moss: Released Dec 2',
+    expect.stringMatching(/^Intake report, Dana Kim: Hidden · waiting on Fitness · imported Dec 3, 2:14.PM$/), expect.stringMatching(/^Intake report, Ada Moss: Hidden · ready to release · imported Dec 3, 2:14.PM$/), 'Intake report, Bo Moss: Released Dec 2',
   ]);
   for (const b of buttons) expect(parseInt(b.style.fontSize, 10)).toBeGreaterThanOrEqual(14);
   expect(buttons[2].style.fontWeight).toBe('400');
@@ -91,13 +95,14 @@ test('the owner sees Release all ready (N) behind a confirm; ops sees the lines 
   const r = await screen();
   expect(r.button('Release all ready (1)')).not.toBeNull();
   await r.click('Release all ready (1)');
-  expect(r.text()).toContain('Release 1 reports? Each family is emailed.');
+  expect(r.text()).toContain('Release 1 reports? You have not opened 1 of them on this device. The newest was imported Dec 3, 2:14');
+  expect(r.text()).toContain('Each family is emailed.');
   await r.unmount();
   withReports({ 'a-ada': READY }, { uid: 'u-ops', role: 'ops', byName: 'Ops' });
   const ops = await screen({ role: 'ops' });
   expect(ops.container.querySelectorAll('[data-roster-report]')).toHaveLength(1);
-  expect(ops.container.querySelector('[data-roster-report]').textContent).toBe('Hidden · ready to release');
-  expect(ops.container.querySelector('[data-roster-report]').getAttribute('aria-label')).toBe('Intake report, Ada Moss: Hidden · ready to release');
+  expect(ops.container.querySelector('[data-roster-report]').textContent).toMatch(/^Hidden · ready to release · imported Dec 3, 2:14.PM$/);
+  expect(ops.container.querySelector('[data-roster-report]').getAttribute('aria-label')).toMatch(/^Intake report, Ada Moss: Hidden · ready to release · imported Dec 3, 2:14.PM$/);
   expect(ops.text()).not.toContain('Release all');
   await ops.unmount();
 });
@@ -118,7 +123,7 @@ test('round 4, findings 2 and 11: a refused report is explained from fresh reads
   mockRelease.mockReset();
   mockRelease.mockImplementation(async (ids) => { if (ids.length > 1 || ids[0] === 'a-bo') throw new Error('refused'); });
   // The Fitness mark of Bo was deleted behind the page.
-  mockExplain.mockResolvedValue({ marks: { parallax: true, fitness: false }, report: { id: '2026-27-intake', status: 'hidden' }, textApproved: true });
+  mockExplain.mockResolvedValue({ marks: { parallax: true, fitness: false }, report: { id: '2026-27-intake', status: 'hidden', importedAt: IMPORTED }, textApproved: true });
   const r = await screen();
   expect(r.text()).toContain('Release all ready (2)');
   await r.click('Release all ready (2)');
@@ -127,7 +132,7 @@ test('round 4, findings 2 and 11: a refused report is explained from fresh reads
   expect(r.text()).toContain('Bo Moss: Fitness mark missing');
   const lines = [...r.container.querySelectorAll('[data-roster-report]')].map((n) => n.textContent);
   expect(lines[0]).toMatch(/^✓ Released /);
-  expect(lines[1]).toBe('Hidden · waiting on Fitness');
+  expect(lines[1]).toMatch(/^Hidden · waiting on Fitness · imported Dec 3, 2:14.PM$/);
   expect(r.text()).toContain('Reports 0 ready · 1 released');
   expect(r.text()).not.toContain('Release all ready (');
   await r.unmount();
@@ -138,7 +143,7 @@ test("round 5, fix 11: a run that finds the text not approved turns Release all 
   mockRoster.data.marks['a-bo'] = { parallaxIntake: mark('Luke'), fitnessAssessment: mark('Pat', 'u-owner') };
   mockRelease.mockReset();
   mockRelease.mockImplementation(async () => { throw new Error('refused'); });
-  mockExplain.mockResolvedValue({ marks: { parallax: true, fitness: true }, report: { id: '2026-27-intake', status: 'hidden' }, textApproved: false });
+  mockExplain.mockResolvedValue({ marks: { parallax: true, fitness: true }, report: { id: '2026-27-intake', status: 'hidden', importedAt: IMPORTED }, textApproved: false });
   const r = await screen();
   await r.click('Release all ready (2)');
   await r.click('Yes');
@@ -154,7 +159,7 @@ test("round 5, fix 10: ticking the mark a refusal named removes that refusal fro
   mockRoster.data.marks['a-bo'] = { parallaxIntake: mark('Luke'), fitnessAssessment: mark('Pat', 'u-owner') };
   mockRelease.mockReset();
   mockRelease.mockImplementation(async (ids) => { if (ids.length > 1 || ids[0] === 'a-bo') throw new Error('refused'); });
-  mockExplain.mockResolvedValue({ marks: { parallax: true, fitness: false }, report: { id: '2026-27-intake', status: 'hidden' }, textApproved: true });
+  mockExplain.mockResolvedValue({ marks: { parallax: true, fitness: false }, report: { id: '2026-27-intake', status: 'hidden', importedAt: IMPORTED }, textApproved: true });
   const r = await screen();
   await r.click('Release all ready (2)');
   await r.click('Yes');
@@ -163,7 +168,7 @@ test("round 5, fix 10: ticking the mark a refusal named removes that refusal fro
   await r.click('Fitness assessment: Bo Moss'); // the owner ticks the missing mark
   expect(r.text()).not.toContain('Bo Moss: Fitness mark missing');
   expect(r.text()).toContain('Done. Released 1 of 2.');
-  expect([...r.container.querySelectorAll('[data-roster-report]')].map((n) => n.textContent)[1]).toBe('Hidden · ready to release');
+  expect([...r.container.querySelectorAll('[data-roster-report]')].map((n) => n.textContent)[1]).toMatch(/^Hidden · ready to release · imported Dec 3, 2:14.PM$/);
   await r.unmount();
 });
 
@@ -180,5 +185,64 @@ test('round 11: Release all carries the importedAt each report had when the rost
   expect(mockRelease).toHaveBeenCalledTimes(1);
   expect(mockRelease.mock.calls[0][0]).toEqual(['a-ada', 'a-bo']);
   expect(mockRelease.mock.calls[0][1]).toEqual({ 'a-ada': revAda, 'a-bo': revBo });
+  await r.unmount();
+});
+
+// ---- round 14: Release all leaves out a report imported again since the owner read it on this device -------------------------
+
+const readKey = (t) => `${t.seconds}.${String(t.nanoseconds).padStart(9, '0')}`;
+const READ_STORE = 'rypReportReads';
+const bothMarked = () => { mockRoster.data.marks['a-bo'] = { parallaxIntake: mark('Luke'), fitnessAssessment: mark('Pat', 'u-owner') }; };
+
+test('round 14: a ready report imported again since the owner read it is not released; it is listed and stays hidden, and the others go', async () => {
+  window.localStorage.clear();
+  const readAt = { seconds: IMPORTED.seconds - 3600, nanoseconds: 0 };
+  withReports({ 'a-ada': READY, 'a-bo': READY });
+  bothMarked();
+  window.localStorage.setItem(READ_STORE, JSON.stringify({ 'u-owner': [['a-ada', readKey(IMPORTED)], ['a-bo', readKey(readAt)]] }));
+  mockRelease.mockReset();
+  mockRelease.mockImplementation(async () => {});
+  const r = await screen();
+  await r.click('Release all ready (2)');
+  expect(r.text()).toContain('Release 1 reports? You have opened all of them on this device. The newest was imported Dec 3, 2:14');
+  await r.click('Yes');
+  expect(mockRelease.mock.calls.map((c) => [c[0], c[1]])).toEqual([[['a-ada'], { 'a-ada': IMPORTED }]]);
+  expect(r.text()).toContain('Bo Moss: imported again since you read it');
+  expect(r.text()).toContain('Done. Released 1 of 2.');
+  const lines = [...r.container.querySelectorAll('[data-roster-report]')].map((n) => n.textContent);
+  expect(lines[0]).toMatch(/^✓ Released /);
+  expect(lines[1]).toMatch(/^Hidden · ready to release · imported Dec 3, 2:14.PM$/);
+  await r.unmount();
+});
+
+test('round 14: a report never opened on this device is released as before, and a record kept for another account counts for nothing', async () => {
+  window.localStorage.clear();
+  withReports({ 'a-ada': READY, 'a-bo': READY });
+  bothMarked();
+  window.localStorage.setItem(READ_STORE, JSON.stringify({ 'u-someone-else': [['a-ada', readKey({ seconds: 1, nanoseconds: 0 })], ['a-bo', readKey({ seconds: 1, nanoseconds: 0 })]] }));
+  mockRelease.mockReset();
+  mockRelease.mockImplementation(async () => {});
+  const r = await screen();
+  await r.click('Release all ready (2)');
+  expect(r.text()).toContain('Release 2 reports? You have not opened 2 of them on this device.');
+  await r.click('Yes');
+  expect(mockRelease.mock.calls[0][0]).toEqual(['a-ada', 'a-bo']);
+  expect(r.text()).not.toContain('imported again');
+  await r.unmount();
+});
+
+test('round 14: a report with no import time is not counted ready, is not released, and the roster line says why', async () => {
+  window.localStorage.clear();
+  withReports({ 'a-ada': READY, 'a-bo': { status: 'hidden', releasedAt: null } });
+  bothMarked();
+  mockRelease.mockReset();
+  mockRelease.mockImplementation(async () => {});
+  const r = await screen();
+  expect(r.text()).toContain('Release all ready (1)');
+  expect(r.text()).toContain('Reports 1 ready · 0 released');
+  expect([...r.container.querySelectorAll('[data-roster-report]')].map((n) => n.textContent)[1]).toBe('Hidden · No import time: run the import again');
+  await r.click('Release all ready (1)');
+  await r.click('Yes');
+  expect(mockRelease.mock.calls[0][0]).toEqual(['a-ada']);
   await r.unmount();
 });

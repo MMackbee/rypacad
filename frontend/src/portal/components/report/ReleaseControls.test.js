@@ -6,7 +6,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import ReleaseControls from './ReleaseControls';
 
-const HIDDEN = { status: 'hidden' };
+const HIDDEN = { status: 'hidden', importedAt: { seconds: 1764790440, nanoseconds: 0 } };
 const RELEASED = { status: 'released' };
 const BOTH = { parallax: true, fitness: true };
 

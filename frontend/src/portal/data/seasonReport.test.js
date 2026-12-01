@@ -4,7 +4,8 @@ import {
 } from './seasonReport';
 
 const both = { parallax: true, fitness: true };
-const hidden = { status: 'hidden' };
+// Imported 2026-12-03 2:14 PM on the academy's clock.
+const hidden = { status: 'hidden', importedAt: { seconds: Date.UTC(2026, 11, 3, 20, 14) / 1000, nanoseconds: 0 } };
 
 test('releaseReasons: every reason, in order, and none when it can be released', () => {
   expect(releaseReasons({ report: null, marks: both, textApproved: true })).toEqual([REASON.none]);
@@ -15,7 +16,7 @@ test('releaseReasons: every reason, in order, and none when it can be released',
   expect(releaseReasons({ report: hidden, marks: { parallax: false, fitness: false }, textApproved: false })).toEqual([REASON.parallax, REASON.fitness, REASON.text]);
   expect(releaseReasons({ report: hidden, marks: null, textApproved: true })).toEqual([REASON.parallax, REASON.fitness]);
   expect(releaseReasons({ report: hidden, marks: both, textApproved: true })).toEqual([]);
-  expect(Object.values(REASON)).toEqual(['Parallax mark missing', 'Fitness mark missing', "The academy's text is not approved", 'Already released', 'Nothing imported']);
+  expect(Object.values(REASON)).toEqual(['Parallax mark missing', 'Fitness mark missing', "The academy's text is not approved", 'Already released', 'Nothing imported', 'No import time: run the import again']);
 });
 
 test('paragraphs: a blank line starts a new one, CRLF is the same, empties are dropped', () => {
@@ -84,10 +85,10 @@ test('staffLine and rosterLine: hidden, released with a date, waiting on the mis
   expect(staffLine(hidden)).toBe(STAFF_HIDDEN);
   expect(staffLine(released)).toBe('Released Dec 2.');
   expect(rosterLine(null, both)).toBeNull();
-  expect(rosterLine(hidden, both)).toBe('Hidden · ready to release');
-  expect(rosterLine(hidden, { parallax: false, fitness: true })).toBe('Hidden · waiting on Parallax');
-  expect(rosterLine(hidden, { parallax: true, fitness: false })).toBe('Hidden · waiting on Fitness');
-  expect(rosterLine(hidden, { parallax: false, fitness: false })).toBe('Hidden · waiting on Parallax and Fitness');
+  expect(rosterLine(hidden, both)).toMatch(/^Hidden · ready to release · imported Dec 3, 2:14\sPM$/);
+  expect(rosterLine(hidden, { parallax: false, fitness: true })).toMatch(/^Hidden · waiting on Parallax · imported Dec 3, 2:14\sPM$/);
+  expect(rosterLine(hidden, { parallax: true, fitness: false })).toMatch(/^Hidden · waiting on Fitness · imported Dec 3, 2:14\sPM$/);
+  expect(rosterLine(hidden, { parallax: false, fitness: false })).toMatch(/^Hidden · waiting on Parallax and Fitness · imported Dec 3, 2:14\sPM$/);
   expect(rosterLine(released, { parallax: false, fitness: false })).toBe('Released Dec 2');
   expect(rosterReady(hidden, both)).toBe(true);
   expect(rosterReady(hidden, { parallax: true, fitness: false })).toBe(false);
@@ -97,7 +98,7 @@ test('staffLine and rosterLine: hidden, released with a date, waiting on the mis
 test('copy constants and paths', () => {
   expect(CARD.title('Ava')).toBe("Ava's intake report");
   expect(ROSTER.all(3)).toBe('Release all ready (3)');
-  expect(ROSTER.confirmAll(3)).toBe('Release 3 reports? Each family is emailed.');
+  expect(ROSTER.confirmAll(3, 1, 'Dec 3, 2:14 PM')).toBe('Release 3 reports? You have not opened 1 of them on this device. The newest was imported Dec 3, 2:14 PM. Each family is emailed.');
   expect(ROSTER.progress(2, 3)).toBe('Released 2 of 3');
   expect(reportPath('ava')).toBe('/portal/reports/ava/2026-27-intake');
   expect(isReport({ status: 'hidden' })).toBe(true);

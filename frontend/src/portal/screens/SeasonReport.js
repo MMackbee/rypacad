@@ -5,7 +5,7 @@ import PhoneFrame from '../components/PhoneFrame';
 import { AreaCard, NumberTile, Paragraphs, Section, SummaryList } from '../components/report/ReportParts';
 import ReleaseControls from '../components/report/ReleaseControls';
 import { BackLink, Banner, Body, ErrorNotice, ScreenTitle } from '../components/Primitives';
-import { REPORT_KEY, pullBackReport, readReport, releaseReport, useSeasonReport } from '../hooks/seasonReport';
+import { REPORT_KEY, pullBackReport, readReport, recordRead, releaseReport, useSeasonReport } from '../hooks/seasonReport';
 import { bump } from '../hooks/invalidate';
 import {
   AREA_KEYS, CONTROL, REPORT_ID, FAMILY_HEADING, FAMILY_NOT_AVAILABLE, FAMILY_PREPARING, LABEL, LOAD_ERROR, STAND_IN_TEXT, STATUS, STAFF_TEXT_MISSING, STAFF_TEXT_UNAPPROVED, isReport, staffLine,
@@ -26,6 +26,11 @@ const col = { padding: '0 22px 28px', display: 'flex', flexDirection: 'column', 
  */
 export default function SeasonReport({ bare = false, athleteId, reportId = REPORT_ID, onBack }) {
   const { data, loading, error } = useSeasonReport(athleteId, reportId);
+  // The owner's own account keeps, on this device, the importedAt of each report it opens (ids and times only): Release all leaves out a
+  // report imported again since. No other role records anything.
+  const readerUid = data?.viewer?.role === 'owner' ? data.viewer.uid : null;
+  const shownAt = data?.report?.importedAt;
+  useEffect(() => { if (readerUid) recordRead(readerUid, athleteId, shownAt); }, [readerUid, athleteId, shownAt]);
   // The result line ("Released.", "Pulled back.") lives here: the page reloads its data after a write and the body below is rebuilt.
   const [notice, setNotice] = useState(null);
   // A release names the importedAt of the report this page is showing. When it is refused and a fresh read shows another importedAt, the

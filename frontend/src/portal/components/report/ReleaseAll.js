@@ -3,7 +3,7 @@ import { TOUCH_MIN, color, font, radius } from '../../tokens';
 import Button from '../Button';
 import { Body } from '../Primitives';
 import { readReleaseState, releaseReports } from '../../hooks/seasonReport';
-import { CONTROL, ROSTER, releaseReasons, revChanged } from '../../data/seasonReport';
+import { CONTROL, ROSTER, importedLabel, newestImport, releaseReasons, revChanged, revKey } from '../../data/seasonReport';
 
 const NO_STATES = {};
 
@@ -23,6 +23,8 @@ export function groupByHousehold(ready) {
 }
 
 const revsOf = (list) => Object.fromEntries(list.map((r) => [r.athleteId, r.rev]));
+/** Imported again since the owner read it on this device: `seen` (the importedAt key this device recorded for him) is not the report's current one. Never opened here (no `seen`) is not stale. */
+const importedAgain = (r) => Boolean(r.seen) && r.seen !== revKey(r.rev);
 
 /**
  * Why one report that is still refused cannot be released, from fresh reads: "<Name>: <real reason>". A report whose importedAt is no
@@ -58,8 +60,11 @@ async function explain(r, onRefreshed) {
  * athlete's entry in `rowStates` (the line the row shows) changes. While a run is
  * going the control is replaced by the running count and cannot start a second
  * run. Ops sees neither. Each report is released against the importedAt the roster loaded (`rev`): a report imported again since is not
- * released, it is listed as changed and its row is refreshed, and the owner starts a new run to release it.
- * @param {{ready: Array<{athleteId: string, householdId: ?string, name: string, rev: ?object}>, textApproved: ?boolean,
+ * released, it is listed as changed and its row is refreshed, and the owner starts a new run to release it. A report whose `seen` (the
+ * importedAt this device recorded when the owner opened it) is another import than `rev` is left out of the run, hidden, and listed as
+ * "imported again since you read it"; one never opened on this device is released as before, and the confirm counts those. With nothing
+ * to release the button lists the left-out reports at once, with no question.
+ * @param {{ready: Array<{athleteId: string, householdId: ?string, name: string, rev: ?object, seen: ?string}>, textApproved: ?boolean,
  *   owner: boolean, onReleased: (athleteIds: string[]) => void,
  *   onRefreshed: ?((athleteId: string, state: object) => void), rowStates: ?Object<string, ?string>}} props
  */
@@ -86,13 +91,16 @@ export default function ReleaseAll({ ready, textApproved, owner, onReleased, onR
   if (off && !progress) return <Body size={14} tone={color.textTertiary}>{ROSTER.textNotApproved}</Body>;
   if (textApproved == null && !progress && !running) return null;
 
+  const again = ready.filter(importedAgain);
+  const go = ready.filter((r) => !importedAgain(r));
+
   const run = async () => {
     if (busy.current) return;
     busy.current = true;
-    const groups = groupByHousehold(ready);
+    const groups = groupByHousehold(go);
     const total = ready.length;
     let done = 0;
-    const misses = [];
+    const misses = again.map((r) => ({ athleteId: r.athleteId, line: ROSTER.again(r.name) }));
     setRunning(true);
     setEnded(false);
     setConfirming(false);
@@ -132,7 +140,7 @@ export default function ReleaseAll({ ready, textApproved, owner, onReleased, onR
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       {confirming ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <div role="alert"><Body size={16} tone={color.text}>{ROSTER.confirmAll(ready.length)}</Body></div>
+          <div role="alert"><Body size={16} tone={color.text}>{ROSTER.confirmAll(go.length, go.filter((r) => !r.seen).length, importedLabel(newestImport(go.map((r) => r.rev))))}</Body></div>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             <button type="button" onClick={run} style={pill(color.primary)}>{CONTROL.yes}</button>
             <button ref={cancelRef} type="button" onClick={() => setConfirming(false)} style={pill(color.textSecondary)}>{CONTROL.cancel}</button>
@@ -141,7 +149,7 @@ export default function ReleaseAll({ ready, textApproved, owner, onReleased, onR
       ) : off ? (
         <Body size={14} tone={color.textTertiary}>{ROSTER.textNotApproved}</Body>
       ) : ready.length && !running ? (
-        <Button variant="outline" height={TOUCH_MIN} onClick={() => setConfirming(true)}>{ROSTER.all(ready.length)}</Button>
+        <Button variant="outline" height={TOUCH_MIN} onClick={() => (go.length ? setConfirming(true) : run())}>{ROSTER.all(ready.length)}</Button>
       ) : null}
       {progress ? <div ref={statusRef} role="status" tabIndex={-1} style={{ outline: 'none', font: `400 14px/1.55 ${font.body}`, color: color.textSecondary }}>{progress}</div> : null}
       {failed.map((f) => <div key={f.athleteId} role="alert"><Body size={14} tone={color.error} style={{ overflowWrap: 'anywhere' }}>{f.line}</Body></div>)}

@@ -10,6 +10,7 @@ jest.mock('../../hooks/seasonReport', () => ({ releaseReports: (...a) => mockRel
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import ReleaseAll from './ReleaseAll';
+import { revKey } from '../../data/seasonReport';
 
 const rev = (n) => ({ seconds: 1764514800 + n, nanoseconds: n });
 // Every report was imported at the same moment unless a test says otherwise: the fresh reads below carry it too.
@@ -127,7 +128,7 @@ test('round 4, finding 11: the confirm moves focus to Cancel and its question is
   const r = await mount();
   await r.click('Release all ready (3)');
   expect(document.activeElement.textContent).toBe('Cancel');
-  expect(r.container.querySelector('[role="alert"]').textContent).toBe('Release 3 reports? Each family is emailed.');
+  expect(r.container.querySelector('[role="alert"]').textContent).toMatch(/^Release 3 reports\? You have not opened 3 of them on this device. The newest was imported Nov 30, 9:00.AM. Each family is emailed.$/);
   await r.click('Yes');
   await r.settle(0);
   await r.settle(1);
@@ -266,5 +267,66 @@ test('round 11: a refusal for another reason is still explained by its reason, a
   await r.click('Yes');
   expect(r.text()).toContain('Bo Testwood: Fitness mark missing');
   expect(r.text()).not.toContain('changed by a new import');
+  await r.unmount();
+});
+
+// ---- round 14: a report imported again since the owner read it on this device is left out -------------------------------------
+
+// `seen` is the importedAt key this device recorded for the owner (null: never opened here); `rev` is the report's current importedAt.
+const current = (n) => revKey(rev(n));
+
+test('round 14: a ready report whose importedAt differs from the one read on this device is not released: it is listed, stays hidden, and the others go', async () => {
+  const ready = [
+    { ...READY[0], rev: rev(1), seen: current(1) }, // opened, still the same import
+    { ...READY[1], rev: rev(5), seen: current(1) }, // opened, then imported again
+    { ...READY[2], rev: rev(3), seen: null }, // never opened on this device
+  ];
+  const r = await mount({ ready });
+  await r.click('Release all ready (3)');
+  expect(r.container.querySelector('[role="alert"]').textContent).toMatch(/^Release 2 reports\? You have not opened 1 of them on this device. The newest was imported Nov 30, 9:00.AM. Each family is emailed.$/);
+  await r.click('Yes');
+  await r.settle(0);
+  await r.settle(1);
+  expect(mockRelease.mock.calls.map((c) => [c[0], c[1]])).toEqual([[['a1'], { a1: rev(1) }], [['a3'], { a3: rev(3) }]]);
+  expect(r.onReleased.mock.calls.map((c) => c[0])).toEqual([['a1'], ['a3']]);
+  expect(r.text()).toContain('Bo Testwood: imported again since you read it');
+  expect(r.text()).toContain('Done. Released 2 of 3.');
+  expect(mockExplain).not.toHaveBeenCalled();
+  await r.unmount();
+});
+
+test('round 14: when every ready report was opened on this device and is unchanged, the confirm says so and everything goes', async () => {
+  const r = await mount({ ready: READY.map((x) => ({ ...x, seen: current(1) })) });
+  await r.click('Release all ready (3)');
+  expect(r.container.querySelector('[role="alert"]').textContent).toMatch(/^Release 3 reports\? You have opened all of them on this device. The newest was imported Nov 30, 9:00.AM. Each family is emailed.$/);
+  await r.click('Yes');
+  await r.settle(0);
+  await r.settle(1);
+  expect(mockRelease.mock.calls.map((c) => c[0])).toEqual([['a1', 'a2'], ['a3']]);
+  expect(r.text()).not.toContain('imported again');
+  await r.unmount();
+});
+
+test('round 14: a report never opened on this device is released as before; the newest import named is the latest among those that go', async () => {
+  const ready = [{ ...READY[0], rev: rev(1) }, { ...READY[1], rev: rev(400) }, { ...READY[2], rev: rev(9000), seen: current(1) }]; // the last was imported again
+  const r = await mount({ ready });
+  await r.click('Release all ready (3)');
+  expect(r.container.querySelector('[role="alert"]').textContent).toMatch(/^Release 2 reports\? You have not opened 2 of them on this device. The newest was imported Nov 30, 9:06.AM./);
+  await r.click('Yes');
+  await r.settle(0);
+  expect(mockRelease.mock.calls.map((c) => c[0])).toEqual([['a1', 'a2']]);
+  expect(mockRelease.mock.calls[0][1]).toEqual({ a1: rev(1), a2: rev(400) }); // each write still carries the importedAt the roster loaded
+  expect(r.text()).toContain('Cy Other: imported again since you read it');
+  await r.unmount();
+});
+
+test('round 14: when every ready report was imported again, the button lists them at once and releases nothing', async () => {
+  const r = await mount({ ready: READY.map((x, i) => ({ ...x, rev: rev(10 + i), seen: current(1) })) });
+  expect(r.labels()).toEqual(['Release all ready (3)']);
+  await r.click('Release all ready (3)');
+  expect(r.labels()).toEqual(['Release all ready (3)']); // no question to confirm: nothing would be released
+  expect(mockRelease).not.toHaveBeenCalled();
+  for (const name of ['Ava Testwood', 'Bo Testwood', 'Cy Other']) expect(r.text()).toContain(`${name}: imported again since you read it`);
+  expect(r.text()).toContain('Done. Released 0 of 3.');
   await r.unmount();
 });

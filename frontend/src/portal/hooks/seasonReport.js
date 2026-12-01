@@ -14,13 +14,18 @@
  * names the importedAt of the report the owner was shown (the rules require it to be
  * the stored one), a pull back sets it null. Seed mode
  * (isLive() false) serves data/seasonReportSeed.js and makes no call.
+ *
+ * What the owner read (round 14). When the owner's own account opens a report page, this device keeps that report's importedAt for
+ * that account: one map in the browser's local storage, keyed by the account's uid, a list of [athleteId, importedAt key] pairs
+ * (ids and times only, never content), the last READ_CAP of them. Release all uses it to leave out a report imported again since.
+ * It is not cleared on sign-out: the app's sign-out lives in PortalRoutes.js, which this card does not touch.
  */
 import { collection, doc, getDoc, getDocs, query, serverTimestamp, updateDoc, where, writeBatch } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { ERR, LiveDataError, fetchAthlete, fetchCurrentUser, isLive, requireUser, wrap } from './live';
 import { bump, useInvalidation } from './invalidate';
 import useSeedResource from './useSeedResource';
-import { REPORT_ID, STATUS } from '../data/seasonReport';
+import { REPORT_ID, STATUS, cleanReads, noteRead, revKey } from '../data/seasonReport';
 import { SEED_MARKS, SEED_NAMES, SEED_REPORT_TEXT, SEED_REPORTS } from '../data/seasonReportSeed';
 
 export const REPORT_KEY = 'seasonReports';
@@ -30,6 +35,31 @@ export const isStaffRole = (role) => STAFF.includes(role);
 /** Seed mode: this session's release and pull back, laid over SEED_REPORTS. */
 const seedPatch = new Map();
 const seedReport = (id) => (SEED_REPORTS[id] ? { ...SEED_REPORTS[id], ...(seedPatch.get(id) || {}) } : null);
+
+const READS_KEY = 'rypReportReads';
+/** The whole device record ({ [uid]: [[athleteId, key], ...] }); {} when storage is blocked, empty or holds nonsense. */
+function readStore() {
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(READS_KEY) || '{}');
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch (err) {
+    return {};
+  }
+}
+
+/** What this device holds for one account: [[athleteId, importedAt key], ...], oldest first. */
+export const readRecord = (uid) => (uid ? cleanReads(readStore()[uid]) : []);
+
+/** This account has read the report as imported at `importedAt` (a moment). Does nothing without an account, an athlete or a moment. */
+export function recordRead(uid, athleteId, importedAt) {
+  const key = revKey(importedAt);
+  if (!uid || !athleteId || key === null) return;
+  try {
+    window.localStorage.setItem(READS_KEY, JSON.stringify({ ...readStore(), [uid]: noteRead(readStore()[uid], athleteId, key) }));
+  } catch (err) {
+    // Storage is blocked or full: the record is a convenience, and a missing record only means Release all treats the report as never opened.
+  }
+}
 
 const reportsOf = (athleteId) => collection(db, 'athletes', athleteId, 'seasonReports');
 

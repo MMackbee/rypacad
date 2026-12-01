@@ -436,3 +436,52 @@ test('round 11: a refused release whose fresh read shows the same importedAt, or
   expect(off.text()).not.toContain(CHANGED);
   await off.unmount();
 });
+
+// ---- round 14: what the owner read is kept on this device; a report with no import time says why ------------------------------
+
+const READS = 'rypReportReads';
+const roleView = (role, report) => view({ viewer: { uid: `u-${role}`, role }, staff: role !== 'parent', report, marks: { parallax: true, fitness: true } });
+
+test('round 14: the owner opening a report page keeps its importedAt for that account on this device; a later import replaces it', async () => {
+  window.localStorage.clear();
+  mockState.value = roleView('owner', HIDDEN);
+  const r = await mount();
+  expect(JSON.parse(window.localStorage.getItem(READS))).toEqual({ 'u-owner': [['ava', `${REV.seconds}.${String(REV.nanoseconds).padStart(9, '0')}`]] });
+  await r.unmount();
+  mockState.value = roleView('owner', { ...HIDDEN, importedAt: REV2 });
+  const again = await mount();
+  expect(JSON.parse(window.localStorage.getItem(READS))['u-owner']).toEqual([['ava', `${REV2.seconds}.${String(REV2.nanoseconds).padStart(9, '0')}`]]);
+  await again.unmount();
+});
+
+test('round 14: no other role records anything: not ops, not a coach, not a family', async () => {
+  for (const role of ['ops', 'coach', 'mental', 'parent']) {
+    window.localStorage.clear();
+    mockState.value = roleView(role, role === 'parent' ? REPORT : HIDDEN);
+    const r = await mount();
+    expect(window.localStorage.getItem(READS)).toBeNull();
+    await r.unmount();
+  }
+});
+
+test('round 14: nothing is kept for a report with no import time, or while the page has no report', async () => {
+  window.localStorage.clear();
+  mockState.value = roleView('owner', { ...HIDDEN, importedAt: undefined });
+  const a = await mount();
+  expect(window.localStorage.getItem(READS)).toBeNull();
+  await a.unmount();
+  mockState.value = roleView('owner', null);
+  const b = await mount();
+  expect(window.localStorage.getItem(READS)).toBeNull();
+  await b.unmount();
+});
+
+test('round 14: a hidden report with no import time says so in place of the Release button, whatever else is true', async () => {
+  for (const importedAt of [undefined, null, 'Dec 3']) {
+    mockState.value = roleView('owner', { ...HIDDEN, importedAt });
+    const r = await mount();
+    expect(r.text()).toContain('No import time: run the import again');
+    expect(buttons(r.container)).not.toContain('Release to the family');
+    await r.unmount();
+  }
+});

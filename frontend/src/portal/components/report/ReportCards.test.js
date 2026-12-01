@@ -9,7 +9,7 @@ jest.mock('../../hooks/seasonReport', () => ({
   useReports: (ids) => ({ data: Object.fromEntries(ids.map((id) => [id, mockReports.value[id] ?? null])), loading: false, error: null }),
   useOwnAthlete: (on) => ({ data: on ? { id: 'ava', name: 'Ava Testwood' } : null }),
   releaseReports: (...a) => mockRelease(...a),
-  readReleaseState: async () => ({ marks: { parallax: true, fitness: false }, report: { status: 'hidden' }, textApproved: true }),
+  readReleaseState: async () => ({ marks: { parallax: true, fitness: false }, report: { status: 'hidden', importedAt: { seconds: 1764514800, nanoseconds: 0 } }, textApproved: true }),
 }));
 
 import React, { act } from 'react';
@@ -78,10 +78,11 @@ test('athlete page: a family sees the released card only; staff see the state an
   }
 });
 
+const IMPORTED = { seconds: 1764514800, nanoseconds: 0 };
 const READY = [
-  { athleteId: 'a1', householdId: 'h1', name: 'Ava Testwood' },
-  { athleteId: 'a2', householdId: 'h1', name: 'Bo Testwood' },
-  { athleteId: 'a3', householdId: 'h2', name: 'Cy Other' },
+  { athleteId: 'a1', householdId: 'h1', name: 'Ava Testwood', rev: IMPORTED },
+  { athleteId: 'a2', householdId: 'h1', name: 'Bo Testwood', rev: IMPORTED },
+  { athleteId: 'a3', householdId: 'h2', name: 'Cy Other', rev: IMPORTED },
 ];
 
 test('Release all: the confirm says how many, a household goes in one batched write, a refusal leaves it listed and the rest go on', async () => {
@@ -89,7 +90,8 @@ test('Release all: the confirm says how many, a household goes in one batched wr
   const done = jest.fn();
   const r = await mount(<ReleaseAll ready={READY} textApproved owner onReleased={done} />);
   await r.click('Release all ready (3)');
-  expect(r.text()).toContain('Release 3 reports? Each family is emailed.');
+  expect(r.text()).toContain('Release 3 reports? You have not opened 3 of them on this device. The newest was imported Nov 30, 9:00');
+  expect(r.text()).toContain('Each family is emailed.');
   expect(mockRelease).not.toHaveBeenCalled();
   await r.click('Yes');
   // Round 4: the refused household is tried again one at a time, so the sibling is released.

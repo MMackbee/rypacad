@@ -44,7 +44,8 @@ jest.mock('./live', () => ({
 
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { pullBackReport, readReleaseState, readReport, releaseReport, releaseReports, useReports, useSeasonReport } from './seasonReport';
+import { pullBackReport, readRecord, readReleaseState, readReport, recordRead, releaseReport, releaseReports, useReports, useSeasonReport } from './seasonReport';
+import { READ_CAP, revKey } from '../data/seasonReport';
 
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 async function mountHook(useHook) {
@@ -194,4 +195,60 @@ test('round 11: a release with no importedAt to name is refused before any write
   await expect(releaseReports(['ava', 'bo'], { ava: REV })).rejects.toThrow(/importedAt/);
   await expect(releaseReports(['ava'])).rejects.toThrow(/importedAt/);
   expect(mockCalls).toEqual([]);
+});
+
+// ---- round 14: what the owner read, kept on this device ----------------------------------------------------------------------
+
+const STORE = 'rypReportReads';
+const AT = { seconds: 1764790440, nanoseconds: 250000000 };
+
+describe('round 14: the device record of the importedAt an account read', () => {
+  beforeEach(() => { window.localStorage.clear(); });
+  afterEach(() => { jest.restoreAllMocks(); });
+
+  test('recordRead keeps the importedAt (as its key) of a report for one account; readRecord gives it back; another account has none', () => {
+    recordRead('u-owner', 'ava', AT);
+    expect(readRecord('u-owner')).toEqual([['ava', revKey(AT)]]);
+    expect(readRecord('u-other')).toEqual([]);
+    recordRead('u-owner', 'ava', { ...AT, nanoseconds: 1 });
+    expect(readRecord('u-owner')).toEqual([['ava', revKey({ ...AT, nanoseconds: 1 })]]); // one entry per report: the latest
+  });
+
+  test('only ids and times are stored, a map keyed by the uid', () => {
+    recordRead('u-owner', 'ava', AT);
+    recordRead('u-owner', 'bo', AT);
+    const stored = JSON.parse(window.localStorage.getItem(STORE));
+    expect(Object.keys(stored)).toEqual(['u-owner']);
+    expect(stored['u-owner']).toEqual([['ava', revKey(AT)], ['bo', revKey(AT)]]);
+  });
+
+  test('the record is capped to the last READ_CAP entries per account', () => {
+    for (let i = 0; i < READ_CAP + 20; i++) recordRead('u-owner', `a${i}`, AT);
+    const list = readRecord('u-owner');
+    expect(list).toHaveLength(READ_CAP);
+    expect(list[0][0]).toBe('a20');
+  });
+
+  test('nothing is stored without an account, an athlete or a moment', () => {
+    recordRead(null, 'ava', AT);
+    recordRead('u-owner', '', AT);
+    recordRead('u-owner', 'ava', null);
+    recordRead('u-owner', 'ava', 'Dec 3');
+    expect(window.localStorage.getItem(STORE)).toBeNull();
+    expect(readRecord(null)).toEqual([]);
+  });
+
+  test('a store that cannot be read, holds nonsense or refuses a write never throws', () => {
+    window.localStorage.setItem(STORE, '{not json');
+    expect(readRecord('u-owner')).toEqual([]);
+    window.localStorage.setItem(STORE, JSON.stringify({ 'u-owner': 'x', 'u-two': [['a', 'b'], 5] }));
+    expect(readRecord('u-owner')).toEqual([]);
+    expect(readRecord('u-two')).toEqual([['a', 'b']]);
+    jest.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked'); });
+    expect(readRecord('u-owner')).toEqual([]);
+    expect(() => recordRead('u-owner', 'ava', AT)).not.toThrow();
+    jest.restoreAllMocks();
+    jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); });
+    expect(() => recordRead('u-owner', 'ava', AT)).not.toThrow();
+  });
 });

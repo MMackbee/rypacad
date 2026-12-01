@@ -8,6 +8,8 @@
  * stand-in wording until the owner approves it (hq card 42).
  */
 
+import { chicagoTime } from './doorAdmin';
+
 export const REPORT_ID = '2026-27-intake';
 export const AREA_KEYS = ['a1', 'a2', 'a3', 'a4'];
 export const STATUS = { hidden: 'hidden', released: 'released' };
@@ -43,6 +45,8 @@ export const REASON = {
   text: "The academy's text is not approved",
   released: 'Already released',
   none: 'Nothing imported',
+  // A hidden report whose importedAt is missing or not a time: it cannot be released (the rules need the importedAt it was shown).
+  noImportTime: 'No import time: run the import again',
 };
 
 /** Controls. */
@@ -62,7 +66,14 @@ export const CARD = { open: 'Open report', staffTitle: 'Intake report', title: (
 /** Roster. */
 export const ROSTER = {
   ready: 'Hidden · ready to release', waiting: (what) => `Hidden · waiting on ${what}`, released: (dateLabel) => `Released ${dateLabel}`,
-  filter: 'Report ready', all: (n) => `Release all ready (${n})`, confirmAll: (n) => `Release ${n} reports? Each family is emailed.`,
+  filter: 'Report ready', all: (n) => `Release all ready (${n})`,
+  // n reports go; m of them were never opened on this device; `when` is the newest import among them (round 14).
+  confirmAll: (n, m, when) => (m === 0
+    ? `Release ${n} reports? You have opened all of them on this device. The newest was imported ${when}. Each family is emailed.`
+    : `Release ${n} reports? You have not opened ${m} of them on this device. The newest was imported ${when}. Each family is emailed.`),
+  imported: (when) => `imported ${when}`,
+  // A ready report imported again after the owner read it on this device: Release all leaves it hidden and lists it.
+  again: (name) => `${name}: imported again since you read it`,
   progress: (i, n) => `Released ${i} of ${n}`, done: (i, n) => `Done. Released ${i} of ${n}.`,
   changed: (name) => `${name}: changed by a new import since this list loaded`,
   reportLabel: (name, line) => `Intake report, ${name}: ${line}`, textNotApproved: "Release all is off: the academy's text is not approved.",
@@ -109,6 +120,7 @@ export function releaseReasons({ report, marks, textApproved }) {
   if (!marks?.parallax) out.push(REASON.parallax);
   if (!marks?.fitness) out.push(REASON.fitness);
   if (!textApproved) out.push(REASON.text);
+  if (!hasImportTime(report)) out.push(REASON.noImportTime);
   return out;
 }
 
@@ -131,6 +143,24 @@ export function revKey(t) {
 }
 /** Was the report imported again since `shown` was read? Nothing shown means nothing to compare. */
 export const revChanged = (shown, fresh) => revKey(shown) !== null && revKey(shown) !== revKey(fresh);
+/** The moment in milliseconds (a Firestore timestamp or a Date), or null for anything that is not a moment. */
+export const revMs = (t) => (revKey(t) === null ? null : t instanceof Date ? t.getTime() : t.seconds * 1000 + Math.floor(t.nanoseconds / 1e6));
+/** 'Dec 3, 2:14 PM' on the academy's clock (the door screen's format), or '' when there is no moment. */
+export const importedLabel = (t) => (revMs(t) === null ? '' : chicagoTime(revMs(t)));
+/** The latest of the given import times (the moment itself, as given), or null when none is a moment. */
+export const newestImport = (times) => times.filter((t) => revMs(t) !== null).reduce((best, t) => (best === null || revMs(t) > revMs(best) ? t : best), null);
+/** A report has an import time when its importedAt is a moment; without one it is never ready (the rules need it to release). */
+export const hasImportTime = (report) => revKey(report?.importedAt) !== null;
+
+/**
+ * What one account has read on this device: a list of [athleteId, revKey] pairs, oldest first, ids and times only (never content),
+ * at most READ_CAP of them. The list is the owner's own record of which import of each report was on his screen.
+ */
+export const READ_CAP = 300;
+export const cleanReads = (list) => (Array.isArray(list)
+  ? list.filter((e) => Array.isArray(e) && typeof e[0] === 'string' && typeof e[1] === 'string').map((e) => [e[0], e[1]]).slice(-READ_CAP) : []);
+export const noteRead = (list, athleteId, rev) => [...cleanReads(list).filter(([id]) => id !== athleteId), [athleteId, rev]].slice(-READ_CAP);
+export const readRevOf = (list, athleteId) => cleanReads(list).find(([id]) => id === athleteId)?.[1] ?? null;
 
 const toMs = (t) => (t && typeof t.toMillis === 'function' ? t.toMillis() : t instanceof Date ? t.getTime() : typeof t === 'string' ? Date.parse(t) : null);
 /** 'Nov 30' in the academy's time zone, or '' when there is no usable time. */
@@ -151,12 +181,13 @@ export const staffLine = (report) => (report?.status === STATUS.released ? staff
 export function rosterLine(report, marks) {
   if (!isReport(report)) return null;
   if (report.status === STATUS.released) return ROSTER.released(dateLabel(report.releasedAt) || 'earlier');
+  if (!hasImportTime(report)) return `Hidden · ${REASON.noImportTime}`;
   const missing = [!marks?.parallax && 'Parallax', !marks?.fitness && 'Fitness'].filter(Boolean);
-  return missing.length ? ROSTER.waiting(missing.join(' and ')) : ROSTER.ready;
+  return `${missing.length ? ROSTER.waiting(missing.join(' and ')) : ROSTER.ready} · ${ROSTER.imported(importedLabel(report.importedAt))}`;
 }
 
-/** Ready: hidden with both marks (the text is a separate, report-wide fact). */
-export const rosterReady = (report, marks) => isReport(report) && report.status === STATUS.hidden && Boolean(marks?.parallax) && Boolean(marks?.fitness);
+/** Ready: hidden with both marks and an import time (the text is a separate, report-wide fact). */
+export const rosterReady = (report, marks) => isReport(report) && report.status === STATUS.hidden && Boolean(marks?.parallax) && Boolean(marks?.fitness) && hasImportTime(report);
 export const rosterReleased = (report) => isReport(report) && report.status === STATUS.released;
 
 export const reportPath = (athleteId, reportId = REPORT_ID) => `/portal/reports/${athleteId}/${reportId}`;
