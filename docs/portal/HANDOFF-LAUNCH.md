@@ -134,6 +134,59 @@ checklist: https://claude.ai/artifact/BssEJigbH92bhwreqHShYs (test customer
 portal link; the six LIVE price ids; LIVE restricted key; LIVE webhook;
 receipts).
 
+### Railway build settings (since card 41)
+
+The portal has no `railway.json` any more. Railway stops reading those files
+on 2027-01-01, so the build and start settings that file carried now live in
+the `rypacad` service's own settings in Railway (the RYP Academy Portal
+project, Settings tab of the service), in each environment: Staging and
+production. The values are the same in both. They are the values the file had
+when it was removed (card 41).
+
+| Field in Railway | Value |
+|---|---|
+| Builder | Railpack |
+| Root directory | empty |
+| Build command | `cd frontend && npm ci && CI=false npm run build` |
+| Start command | `cd frontend && npx serve -s build -l ${PORT:-3000}` |
+| Healthcheck path | `/` |
+| Healthcheck timeout | `120` |
+| Restart policy | On failure |
+| Max retries | `3` (what ran from the file) |
+| Overlap and draining | `30` and `30`, in the Settings fields if the page offers them; otherwise the service variables `RAILWAY_DEPLOYMENT_OVERLAP_SECONDS` and `RAILWAY_DEPLOYMENT_DRAINING_SECONDS`, set in the same change set |
+| Watch paths | empty |
+| Pre-deploy command | empty |
+
+Settings typed in Railway are staged, not saved: they take effect only when
+the change set is applied, with Deploy, or with Alt + Deploy to save them
+without a redeploy.
+
+A new environment, or a pull-request environment, needs the same settings.
+Railway's docs do not say where a pull-request environment gets them; card 41
+checks that on its own pull request. A new environment also needs the
+service's variables, in particular every `REACT_APP_*` one, because the
+frontend reads them when it is built; without them the build succeeds and the
+healthcheck passes, but the site has no configuration.
+
+Where the fields are on the service's Settings page (as shown on 2026-12-01):
+
+- Build command: under Build, "Custom Build Command".
+- Start command and healthcheck path: under Deploy. The healthcheck timeout
+  may only appear once a path is set, so set the path first.
+- Overlap and draining: under Deploy, "Teardown", if that switch offers both
+  fields; otherwise use the two variables named in the table.
+- Restart policy: further down the Deploy section.
+
+The Node version is Railpack's default, as the Build section shows it
+(node@26.13.1 on 2026-12-01). Nothing in the repo or the settings pins it.
+
+Without a healthcheck, Railway marks a deploy active as soon as its container
+starts (its healthchecks guide), so a broken site can replace a working one.
+Without a build command, a deploy is expected to build the repo root instead
+of `frontend/`; that is expected, not confirmed.
+
+Staging and every pull-request environment use the production database.
+
 ## 3. What to do next, in order
 
 ### 3.1 DONE - the six functions are open (kept for reference)
