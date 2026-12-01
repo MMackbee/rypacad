@@ -207,6 +207,18 @@ export function lookupRow(row, fam) {
   return pick.error ? { error: pick.error } : { athlete: pick.athlete, household: fam.household };
 }
 
+/**
+ * The script's lookup step: every ready row with a first name and a sign-in email is looked up, whatever else is wrong with it
+ * (a row refused for another reason still counts as the athlete it names, so a second row for that athlete is caught).
+ * `familyOf(email)` is the family finder (the script's, which reads the database; a test's, which does not) and answers
+ * {error} or {household, athletes}. @return {Promise<Map<number, {athlete?: object, household?: object, error?: string}>>} by row number.
+ */
+export async function lookupReadyRows(rows, familyOf) {
+  const lookups = new Map();
+  for (const r of rows.filter(canLookUp)) lookups.set(r.rowNumber, lookupRow(r, await familyOf(r.email)));
+  return lookups;
+}
+
 const wordsOf = (name) => String(name ?? '').trim().split(/\s+/).filter(Boolean);
 const bare = (w) => String(w).replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '').toLowerCase();
 
@@ -225,6 +237,17 @@ export function surnameCheck(cell, athleteName) {
   const last = bare(a[a.length - 1]);
   if (sheet && last && (sheet === last || (sheet.length === 1 && sheet === [...last][0]))) return 'ok';
   return 'mismatch';
+}
+
+/**
+ * Pure: the middle words of a Name cell of three or more words that are not words of the athlete's name, as the cell wrote them
+ * (case and surrounding punctuation ignored). The surname check compares the last word only; these were not checked.
+ */
+export function unverifiedMiddle(cell, athleteName) {
+  const c = wordsOf(cell);
+  if (c.length < 3) return [];
+  const known = new Set(wordsOf(athleteName).map(bare));
+  return c.slice(1, -1).filter((w) => !known.has(bare(w)));
 }
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -251,14 +274,20 @@ export function buildPlan({ rows, lookups, stored, allowTestFamily = false }) {
   const ready = rows.filter((r) => r.ready);
   const reasons = new Map(ready.map((r) => [r.rowNumber, [...r.errors]]));
   const found = new Map();
-  const firstOnly = new Set();
+  const firstOnly = new Map(); // row -> the sheet's surname when the athlete's record has none, else null
+  const middle = new Map(); // row -> middle words of the cell that were not checked
   for (const r of ready) {
     const l = lookups.get(r.rowNumber);
     if (!l || l.error) { if (l?.error) reasons.get(r.rowNumber).push(l.error); continue; }
     found.set(r.rowNumber, l);
     const sn = surnameCheck(r.name, l.athlete.name);
     if (sn === 'mismatch') reasons.get(r.rowNumber).push(`the sheet's surname does not match the athlete found for this email: sheet "${r.name}", athlete "${l.athlete.name}"`);
-    else if (sn === 'first-only') firstOnly.add(r.rowNumber);
+    else if (sn === 'first-only') {
+      const cell = wordsOf(r.name);
+      firstOnly.set(r.rowNumber, cell.length >= 2 && wordsOf(l.athlete.name).length < 2 ? cell[cell.length - 1] : null);
+    }
+    const unchecked = unverifiedMiddle(r.name, l.athlete.name);
+    if (unchecked.length) middle.set(r.rowNumber, unchecked);
     if ((l.household?.test === true || l.athlete.test === true) && !allowTestFamily) {
       reasons.get(r.rowNumber).push('this is a test family (pass --allow-test-family to import it)');
     }
@@ -266,7 +295,7 @@ export function buildPlan({ rows, lookups, stored, allowTestFamily = false }) {
   const byAthlete = new Map();
   for (const [n, l] of found) byAthlete.set(l.athlete.id, [...(byAthlete.get(l.athlete.id) ?? []), n]);
   for (const [id, list] of byAthlete) {
-    if (list.length > 1) for (const n of list) reasons.get(n).push(`rows ${list.join(' and ')} are the same athlete (${id}); neither is written`);
+    if (list.length > 1) for (const n of list) reasons.get(n).push(`rows ${list.join(' and ')} are the same athlete (${id}); ${list.length > 2 ? 'none of them is' : 'neither is'} written`);
   }
   const accepted = [];
   const unchanged = [];
@@ -282,7 +311,10 @@ export function buildPlan({ rows, lookups, stored, allowTestFamily = false }) {
   const refusals = ready.filter((r) => reasons.get(r.rowNumber).length).map((r) => ({ rowNumber: r.rowNumber, reasons: reasons.get(r.rowNumber) }));
   const names = ready.map((r) => r.firstName);
   const warnings = ready.filter((r) => r.report && !reasons.get(r.rowNumber).length)
-    .map((r) => ({ rowNumber: r.rowNumber, names: mentionedNames(r, names), firstNameOnly: firstOnly.has(r.rowNumber) })).filter((w) => w.names.length || w.firstNameOnly);
+    .map((r) => ({
+      rowNumber: r.rowNumber, names: mentionedNames(r, names), firstNameOnly: firstOnly.has(r.rowNumber),
+      recordNoSurname: firstOnly.get(r.rowNumber) ?? null, unchecked: middle.get(r.rowNumber) ?? [],
+    })).filter((w) => w.names.length || w.firstNameOnly || w.unchecked.length);
   return { accepted, unchanged, refusals, warnings, rowsRead: rows.length, notReady: rows.length - ready.length };
 }
 
@@ -301,7 +333,9 @@ export function formatPlan(plan, { ignored = [], unknown = [], blank = 0 } = {})
   if (plan.unchanged.length) { out.push('Unchanged (already stored, not written):'); out.push(...plan.unchanged.map((u) => line({ ...u, kind: 'unchanged' }))); }
   if (plan.refusals.length) { out.push('Refused:'); out.push(...plan.refusals.map((f) => `  row ${f.rowNumber}: ${f.reasons.join('; ')}`)); }
   if (plan.warnings.length) { out.push('Warnings:'); out.push(...plan.warnings.map((w) => `  row ${w.rowNumber}: ${[
-    w.firstNameOnly ? "only the first name was checked (the sheet's Name cell or the athlete's record has no surname to compare)" : null,
+    w.recordNoSurname ? `the athlete's record has no surname, so the sheet's surname "${w.recordNoSurname}" was not checked (only the first name was)`
+      : w.firstNameOnly ? "only the first name was checked (the sheet's Name cell or the athlete's record has no surname to compare)" : null,
+    w.unchecked.length ? `the Name cell has middle words that were not checked against the athlete's name: ${w.unchecked.map((u) => `"${u}"`).join(', ')}` : null,
     w.names.length ? `the text mentions ${w.names.map((n) => `"${n}"`).join(', ')}, another athlete in this file` : null,
   ].filter(Boolean).join('; ')}`)); }
   out.push(`Totals: ${plan.accepted.length} to write, ${plan.unchanged.length} unchanged, ${plan.refusals.length} refused, ${plan.warnings.length} warnings, ${plan.notReady} not ready.`);

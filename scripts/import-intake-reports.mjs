@@ -28,7 +28,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveTarget, queryCollection, eqFilter, getDoc, docName, fsFields, fsDecode, commit, PROJECT_ID } from './lib/firestore-rest.mjs';
 import {
-  REPORT_ID, parseCsv, matchHeaders, readRows, canLookUp, lookupRow, buildPlan, formatPlan, buildReportWrites, parseImportArgs,
+  REPORT_ID, parseCsv, matchHeaders, readRows, lookupReadyRows, buildPlan, formatPlan, buildReportWrites, parseImportArgs,
 } from './lib/intake-report.mjs';
 
 const USAGE = 'Usage: node scripts/import-intake-reports.mjs --file <csv> [--prod] [--allow-test-family] [--yes]\nWithout --yes it only prints its plan and writes nothing.';
@@ -57,7 +57,6 @@ export async function main(argv = process.argv.slice(2)) {
   console.log(`Target: ${target.label}${args.yes ? '' : ' (plan only, nothing is written)'}`);
 
   // Each ready row with a first name and an email, whatever its other problems: sign-in email -> household -> the one athlete with that first name.
-  const lookups = new Map();
   const families = new Map();
   const familyOf = async (email) => {
     if (families.has(email)) return families.get(email);
@@ -74,9 +73,7 @@ export async function main(argv = process.argv.slice(2)) {
     families.set(email, fam);
     return fam;
   };
-  for (const r of rows.filter(canLookUp)) {
-    lookups.set(r.rowNumber, lookupRow(r, await familyOf(r.email)));
-  }
+  const lookups = await lookupReadyRows(rows, familyOf);
   // The stored report of every athlete found, read once, with its update time for the write.
   const stored = new Map();
   const updateTimes = new Map();

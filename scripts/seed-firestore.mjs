@@ -645,6 +645,19 @@ function buildDocs(portal) {
     coachId: null,
   });
 
+  // Two more invented households for the intake-report import's sample sheet
+  // (hq card 42, 2026-11-30), each with a sign-in email so the import can find
+  // it: 'moore' has two athletes with one first name (the import must refuse
+  // the first name alone) and three more for the name checks, and 'lund' is flagged a test family (the import
+  // refuses it unless told otherwise). Nothing else in the seed reads them.
+  households.set('moore', { name: 'Moore family', guardian: { name: 'Ren Moore', email: 'ren.moore@example.com', phone: null }, stripeCustomerId: null, stripeSubscriptionId: null, periodAnchorDay: 1 });
+  // five athletes: two called Ellis; Wren, Tate, and Pia (a record with one name only) for the surname and middle-word checks.
+  for (const [id, name] of [['ellis-moore', 'Ellis Moore'], ['ellis-hale', 'Ellis Hale'], ['wren-moore', 'Wren Moore'], ['tate-moore', 'Tate Moore'], ['pia-moore', 'Pia']]) {
+    athletes.set(id, { name, dob: '2013-06-01', householdId: 'moore', packageId: 'elite', contractMinutes: null, coachId: null });
+  }
+  households.set('lund', { name: 'Lund family', test: true, guardian: { name: 'Kai Lund', email: 'kai.lund@example.com', phone: null }, stripeCustomerId: null, stripeSubscriptionId: null, periodAnchorDay: 1 });
+  athletes.set('ivy-lund', { name: 'Ivy Lund', dob: '2013-07-01', householdId: 'lund', packageId: 'elite', contractMinutes: null, coachId: null });
+
   // Assessments (2026-10-14 spec): jordan tested at baseline nine weeks ago
   // (mid-season eligible), reese said no to research (baseline due), nico's
   // family has not answered (the list can add him, out of research, and Dana's one-time
@@ -1209,6 +1222,9 @@ function buildDocs(portal) {
     // Sprint 16: the Parker guardian, so the past_due Billing hub is reachable in QA.
     ['parent-sam', { role: 'parent', athleteId: null, householdId: parkerHouseholdId, staff: false, specialistId: null, displayName: 'Sam Parker', email: 'sam.parker@example.com', notificationPrefs: null }],
     ['phil', { role: 'coach', athleteId: null, householdId: null, staff: true, specialistId: 'phil', displayName: 'Phil', email: null, notificationPrefs: null }],
+    // 2026-11-30: the two invented households of the intake import's sample sheet (see 'moore' and 'lund' above).
+    ['parent-ren', { role: 'parent', athleteId: null, householdId: 'moore', staff: false, specialistId: null, displayName: 'Ren Moore', email: 'ren.moore@example.com', notificationPrefs: null }],
+    ['parent-kai', { role: 'parent', athleteId: null, householdId: 'lund', staff: false, specialistId: null, displayName: 'Kai Lund', email: 'kai.lund@example.com', notificationPrefs: null }],
   ]);
 
   // enrollmentRequests (contract v1.8, Sprint 10 pin A) — ONE pending

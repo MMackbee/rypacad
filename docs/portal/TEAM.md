@@ -3822,8 +3822,11 @@ family until `approved` is true; staff see marked stand-in text meanwhile.
   and the first word of the `Name` cell. The plan prints the whole `Name` cell
   beside the athlete found. When the cell has a surname, its last word must be
   the athlete's last name or that name's initial, or the row is refused; a one-word
-  cell is accepted with a warning that only the first name was checked. Every
-  ready row with an email and a first name is looked up, so two rows for one
+  cell is accepted with a warning that only the first name was checked. Two more
+  warnings, so nothing passes silently: a cell of three or more words whose middle
+  words are not all in the athlete's name (the words are named), and an athlete
+  record with one name when the sheet gives a surname (the surname is named as not
+  checked). Every ready row with an email and a first name is looked up, so two rows for one
   athlete are both refused even when one has another problem too. A power score
   of 0 is refused (above 0, up to 9999). Refusals are listed with their row
   number; an identical row is "unchanged"; a differing row against a released
