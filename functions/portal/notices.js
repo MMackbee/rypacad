@@ -473,6 +473,24 @@ function paymentReceived(args) {
   };
 }
 
+/**
+ * kind `report-ready` (hq card 42) - a released intake report. No rating,
+ * note, number or last name: the notice only says it is there.
+ * @param {{athlete: ?Object, grouping: (string|undefined)}} args The athlete;
+ *     grouping 'household' names no athlete.
+ * @return {{title: string, body: string}} The notice.
+ */
+function reportReady(args) {
+  if (args && args.grouping === 'household') {
+    return {title: 'Your intake reports are ready', body: 'Your family\'s ' +
+        'intake reports from RYP Academy are ready. Sign in to the portal ' +
+        'to read them.'};
+  }
+  const name = firstNameOf(args && args.athlete);
+  return {title: `${name}'s intake report is ready`, body: `${name}'s intake ` +
+      'report from RYP Academy is ready. Sign in to the portal to read it.'};
+}
+
 module.exports = {
   TYPE_LABELS,
   attendeeNote,
@@ -487,6 +505,7 @@ module.exports = {
   paymentReceived,
   promoted,
   reminder24h,
+  reportReady,
   rolloverExpiring,
   sessionCancelled,
   sessionLabel,

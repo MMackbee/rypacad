@@ -293,4 +293,18 @@ test('bookingReleased: the double-spend guard\'s notice', () => {
   });
 });
 
+test('reportReady: the first name and nothing else; the household ' +
+    'wording names no athlete (hq card 42)', () => {
+  assert.deepEqual(notices.reportReady({athlete: {name: 'Ava Testwood',
+    ratings: {a1: 5}}}), {
+    title: 'Ava\'s intake report is ready',
+    body: 'Ava\'s intake report from RYP Academy is ready. Sign in to the ' +
+        'portal to read it.',
+  });
+  const family = notices.reportReady({athlete: {name: 'Ava Testwood'},
+    grouping: 'household'});
+  assert.equal(family.title, 'Your intake reports are ready');
+  assert.doesNotMatch(family.title + family.body, /Ava|Testwood/);
+});
+
 run();

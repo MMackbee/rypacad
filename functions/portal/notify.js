@@ -63,6 +63,8 @@ const LINKS = {
   'consent-needed': '/portal/consent/mental',
   'consent-reminder': '/portal/consent/mental',
   'consent-signed': '/portal/consent/mental',
+  // The family's home page, where the report's card is (hq card 42).
+  'report-ready': '/portal',
 };
 
 /**
