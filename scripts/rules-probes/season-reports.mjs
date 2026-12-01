@@ -3,8 +3,8 @@
  * Staff read every report; a family reads a RELEASED one only (a parent of the athlete's household, or the
  * athlete's own login when that login is the 18+ member who created their own household); a child's own login
  * never. Nobody creates or deletes from a browser. The owner's one update changes status, releasedAt and
- * releasedBy: release (both marks and an approved text exist) or pull back. reportTexts is read by any account
- * with a role document and written by nobody. Run by scripts/verify-rules.mjs in both passes. It seeds and removes
+ * releasedBy: release (both marks and an approved text exist) or pull back. reportTexts is read by staff always and
+ * by any other account with a users document once the text is approved, and written by nobody. Run by scripts/verify-rules.mjs in both passes. It seeds and removes
  * everything it touches. Module scope holds constants and arrow helpers only (verify-rules.mjs imports this file
  * before its own body runs).
  */
@@ -19,6 +19,8 @@ const SR_USERS = [
   ['sr-coach2', { role: 'coach' }],
   ['sr-parent-nohh', { role: 'parent', householdId: null, athleteId: null }],
   ['sr-adult', { role: 'athlete', athleteId: 'sr-adult-ath', householdId: 'sr-adult-hh' }],
+  ['sr-norole', { note: 'a users document with no role' }],
+  ['sr-role5', { role: 5 }],
 ];
 const RP = (a = 'ath-active') => `athletes/${a}/seasonReports`;
 const MS = (a) => `athletes/${a}/milestones`;
@@ -196,11 +198,16 @@ async function pullBackCases(k) {
 }
 
 async function textCases(k) {
+  const staff = [['ops', t.ops], ['a coach', t.coach], ['mental', k.mental], ['the owner', k.owner], ['Phil', k.phil], ['a second coach', k.coach2]];
+  const family = [['a parent', t.parent], ['the self-managed adult', k.adult], ['a child login', t.athlete], ['an account with no role in its users document', k.norole],
+    ['an account whose role is a number', k.role5], ['a parent with no household', k.nohh]];
+  await seed('reportTexts', ID, text(false));
+  for (const [who, auth] of staff) expect(`text: ${who} reads the unapproved text`, await getAs(auth, `reportTexts/${ID}`), 200);
+  for (const [who, auth] of family) expect(`text: ${who} reads the unapproved text refused`, await getAs(auth, `reportTexts/${ID}`), 403);
+  expect('text: an account with no users document reads the unapproved text refused', await getAs(t.stranger, `reportTexts/${ID}`), 403);
   await seed('reportTexts', ID, text(true));
-  for (const [who, auth] of [['a parent', t.parent], ['the self-managed adult', k.adult], ['ops', t.ops], ['a coach', t.coach], ['mental', k.mental], ['the owner', k.owner], ['a child login', t.athlete]]) {
-    expect(`text: ${who} reads reportTexts`, await getAs(auth, `reportTexts/${ID}`), 200);
-  }
-  expect('text: a signed-in account with no role document refused', await getAs(t.stranger, `reportTexts/${ID}`), 403);
+  for (const [who, auth] of [...staff, ...family]) expect(`text: ${who} reads the approved text`, await getAs(auth, `reportTexts/${ID}`), 200);
+  expect('text: a signed-in account with no users document refused', await getAs(t.stranger, `reportTexts/${ID}`), 403);
   for (const [who, auth] of [['the owner', k.owner], ['ops', t.ops], ['a parent', t.parent], ['a coach', t.coach]]) {
     expect(`text: ${who} creates a text refused`, await createAs(auth, 'reportTexts', 'sr-new', text(true), []), 403);
     expect(`text: ${who} edits the text refused`, await commitAs(auth, [patchWrite('reportTexts', ID, { approved: false })]), 403);
@@ -210,7 +217,7 @@ async function textCases(k) {
 
 export async function taskSeasonReports() {
   console.log('Intake reports (staff read, family reads released only, owner releases and pulls back, text read-only)');
-  const k = { owner: tok('sr-owner'), mental: tok('sr-mental'), phil: tok('sr-phil'), coach2: tok('sr-coach2'), nohh: tok('sr-parent-nohh'), adult: tok('sr-adult') };
+  const k = { owner: tok('sr-owner'), mental: tok('sr-mental'), phil: tok('sr-phil'), coach2: tok('sr-coach2'), nohh: tok('sr-parent-nohh'), adult: tok('sr-adult'), norole: tok('sr-norole'), role5: tok('sr-role5') };
   try {
     await sweep();
     for (const [id, fields] of SR_USERS) await seed('users', id, fields);

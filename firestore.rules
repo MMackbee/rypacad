@@ -2331,11 +2331,16 @@ service cloud.firestore {
 
     // reportTexts/{reportId} (hq card 42, 2026-11-30): the academy's fixed
     // wording for a report, loaded by scripts/set-report-text.mjs (admin
-    // rights, never a browser). Any signed-in account with a role document
-    // reads it; the page shows nothing from it until `approved` is true.
+    // rights, never a browser). Any signed-in account with a users document
+    // reads it once `approved` is true; staff (the same test as the seasonReports
+    // read) read it always, so the owner can see his wording in place first.
     // No write from a browser: the release rule above reads `approved`. Additive.
     match /reportTexts/{reportId} {
-      allow read: if signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      allow read: if signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid)) && (
+        resource.data.approved == true
+        || me().role in ['coach', 'mental', 'ops', 'owner']
+        || me().get('specialistId', null) != null
+      );
       allow write: if false;
     }
 
