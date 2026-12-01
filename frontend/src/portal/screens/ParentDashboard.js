@@ -200,7 +200,7 @@ export default function ParentDashboard({
         <DoorCard practice={practice} />
         <EventCard practice={practice} />
         <ConsentHomeCard rows={consents.data?.rows} />
-        <ReportHomeCards athletes={children} />
+        <ReportHomeCards athletes={practice ? [] : children} />
         {children.map((child) => (
           <ChildCard
             key={child.id}
