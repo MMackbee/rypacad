@@ -11,7 +11,7 @@
 import { BASE, call, commitAs, createAs, del, expect, listUnderAs, patchWrite, seed, t, token, uid } from '../verify-rules.mjs';
 
 const ID = '2026-27-intake';
-const ATHLETES = ['ath-active', 'ath-absent', 'ath-other', 'sr-adult-ath'];
+const ATHLETES = ['ath-active', 'ath-absent', 'ath-other', 'sr-adult-ath', 'sr-nohh-ath'];
 const SR_USERS = [
   ['sr-owner', { role: 'owner' }],
   ['sr-mental', { role: 'mental', specialistId: 'mental' }],
@@ -37,9 +37,11 @@ const report = (a, status = 'hidden', extra = {}) => ({
 const text = (approved = true) => ({ title: 'SAMPLE TEXT: title', approved, areas: [], scale: 'SAMPLE TEXT: scale', updatedAt: new Date() });
 const mark = (a, id) => seed(MS(a), id, { athleteId: a, at: new Date(), by: 'sr-owner', byName: 'Owner' });
 const both = async (a) => { await mark(a, 'parallaxIntake'); await mark(a, 'fitnessAssessment'); };
-// The owner's release as the portal sends it: status and releasedBy under the mask, releasedAt the server time.
+// A token's own uid, so a release names its caller as the portal does and a non-owner is refused by the owner test, not by releasedBy.
+const uidOf = (auth) => JSON.parse(Buffer.from(auth.split('.')[1], 'base64url').toString()).sub;
+// A release as the portal sends it: status and releasedBy (the caller's own uid) under the mask, releasedAt the server time.
 const release = (auth, a = 'ath-active', fields = {}, mask) => commitAs(auth,
-  [patchWrite(RP(a), ID, { status: 'released', releasedBy: 'sr-owner', ...fields }, mask ?? Object.keys({ status: 1, releasedBy: 1, ...fields }), ['releasedAt'])]);
+  [patchWrite(RP(a), ID, { status: 'released', releasedBy: uidOf(auth), ...fields }, mask ?? Object.keys({ status: 1, releasedBy: 1, ...fields }), ['releasedAt'])]);
 const pullBack = (auth, a = 'ath-active') => commitAs(auth,
   [patchWrite(RP(a), ID, { status: 'hidden', releasedAt: null, releasedBy: null })]);
 const hidden = (a = 'ath-active') => seed(RP(a), ID, report(a));
@@ -75,6 +77,11 @@ async function readCases(k) {
   expect('read: a self-managed adult reads their own released report', await getAs(k.adult, own), 200);
   expect("read: a parent of another household reads the adult's released report refused", await getAs(t.other, own), 403);
   expect("read: the child's login reads the adult's released report refused", await getAs(t.athlete, own), 403);
+  // A parent with no household against an athlete with no household: null must never meet null (the `is string` guard).
+  await seed('athletes', 'sr-nohh-ath', { name: 'sr-nohh-ath', householdId: null });
+  await seed(RP('sr-nohh-ath'), ID, report('sr-nohh-ath', 'released'));
+  expect('read: a parent with no household reads the released report of an athlete with no household refused', await getAs(k.nohh, `${RP('sr-nohh-ath')}/${ID}`), 403);
+  await del(RP('sr-nohh-ath'), ID);
   // The same shape as an adult but a household someone else created: a child's claimed login.
   await seed('households', 'sr-kid-hh', { name: 'Sr kid family', createdBy: 'sr-parent-x' });
   await seed('athletes', 'sr-kid-ath', { name: 'sr-kid-ath', householdId: 'sr-kid-hh' });
@@ -129,11 +136,13 @@ async function releaseCases(k) {
   await both('ath-active');
   await seed('reportTexts', ID, text(true));
   await hidden();
-  expect('release: ops refused', await release(t.ops), 403);
-  expect('release: a coach refused', await release(t.coach), 403);
-  expect('release: the mental coach refused', await release(k.mental), 403);
-  expect('release: a parent refused', await release(t.parent), 403);
-  expect('release: a self-managed adult refused', await release(k.adult), 403);
+  // Each refused caller names itself in releasedBy, so only the owner test can refuse it; the report is re-seeded hidden
+  // before each, so a wrongly allowed release cannot hide the next case behind the status test.
+  for (const [who, auth] of [['ops', t.ops], ['a coach', t.coach], ['the mental coach', k.mental], ['a parent', t.parent], ['a self-managed adult', k.adult]]) {
+    await hidden();
+    expect(`release: ${who} refused`, await release(auth), 403);
+  }
+  await hidden();
   expect('release: the owner with both marks and an approved text', await release(k.owner), 200);
   expect('release: the released report reads as released', await getAs(t.parent, doc), 200);
 
@@ -173,8 +182,10 @@ async function releaseCases(k) {
 async function pullBackCases(k) {
   await released();
   for (const [who, auth] of [['ops', t.ops], ['a coach', t.coach], ['mental', k.mental], ['a parent', t.parent], ['a self-managed adult', k.adult]]) {
+    await released();
     expect(`pull back: ${who} refused`, await pullBack(auth), 403);
   }
+  await released();
   expect('pull back: the owner with a field left set refused', await commitAs(k.owner, [patchWrite(RP(), ID, { status: 'hidden', releasedAt: null })]), 403);
   expect('pull back: the owner with releasedBy still set refused', await commitAs(k.owner, [patchWrite(RP(), ID, { status: 'hidden', releasedAt: null, releasedBy: 'sr-owner' })]), 403);
   expect('pull back: the owner with a rating changed refused',
@@ -215,6 +226,7 @@ export async function taskSeasonReports() {
     await sweep();
     for (const [id] of SR_USERS) await del('users', id);
     await del('athletes', 'sr-adult-ath');
+    await del('athletes', 'sr-nohh-ath');
     await del('households', 'sr-adult-hh');
   }
 }
