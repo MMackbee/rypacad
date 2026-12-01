@@ -134,6 +134,41 @@ checklist: https://claude.ai/artifact/BssEJigbH92bhwreqHShYs (test customer
 portal link; the six LIVE price ids; LIVE restricted key; LIVE webhook;
 receipts).
 
+### Railway build settings (since card 41)
+
+The portal has no `railway.json` any more. Railway stops reading those files
+on 2027-01-01, so the build and start settings that file carried now live in
+the `rypacad` service's own settings in Railway (the RYP Academy Portal
+project, Settings tab of the service), in each environment: Staging and
+production. The values are the same in both. They are the values the file had
+when it was removed (card 41).
+
+| Field in Railway | Value |
+|---|---|
+| Builder | Railpack |
+| Root directory | empty |
+| Build command | `cd frontend && npm ci && CI=false npm run build` |
+| Start command | `cd frontend && npx serve -s build -l ${PORT:-3000}` |
+| Healthcheck path | `/` |
+| Healthcheck timeout | `120` |
+| Restart policy | On failure |
+| Max retries | `3` (provisional: the owner's answer pending; 3 is what ran from the file) |
+| Overlap and draining | `30` and `30` (provisional: the owner's answer pending). If the Settings page has no field for them, they are the service variables `RAILWAY_DEPLOYMENT_OVERLAP_SECONDS` and `RAILWAY_DEPLOYMENT_DRAINING_SECONDS` |
+| Watch paths | empty |
+| Pre-deploy command | empty |
+
+Settings typed in Railway are staged, not saved: they take effect only when
+the change set is applied, with Deploy, or with Alt + Deploy to save them
+without a redeploy.
+
+A new environment, or a pull-request environment, needs the same settings.
+Railway's docs do not say where a pull-request environment gets them; card 41
+checks that on its own pull request. Without a build command, a start command
+and a healthcheck, a deploy builds the repo root and is marked active as soon
+as it starts, so a broken site can replace a working one.
+
+Staging and every pull-request environment use the production database.
+
 ## 3. What to do next, in order
 
 ### 3.1 DONE - the six functions are open (kept for reference)
