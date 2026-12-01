@@ -3892,7 +3892,7 @@ cannot be released; with no usable text at all they see marked stand-in text.
   athlete are both refused even when one has another problem too. A power score
   of 0 is refused (above 0, up to 9999). Refusals are listed with their row
   number; an identical row is "unchanged"; a differing row against a released
-  report is refused (pull it back first); `--yes` writes hidden reports only.
+  report is refused (pull it back first); `--yes` writes hidden reports only. A stored hidden report whose `importedAt` is missing or not a time is never "unchanged": the plan says "replaces a report with no import time" and a real run writes it afresh with a new `importedAt` (the import repairs it).
   The sheet is exported as CSV in UTF-8 (Excel: "CSV UTF-8"; Google Sheets:
   Download as CSV); a file that is not valid UTF-8 is refused before any row is
   read. The file is read strictly and refused whole, naming the row, when a

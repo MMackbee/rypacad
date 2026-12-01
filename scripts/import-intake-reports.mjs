@@ -55,7 +55,9 @@ async function readWithTime(target, collectionPath, id) {
   if (res.status === 404) return { data: null, updateTime: null };
   if (!res.ok) throw new Error(`Read ${collectionPath}/${id} failed (${res.status})`);
   const body = await res.json();
-  return { data: withDocId(id, fsDecode(body.fields || {})), updateTime: body.updateTime };
+  const data = withDocId(id, fsDecode(body.fields || {}));
+  if (!('timestampValue' in (body.fields?.importedAt ?? {}))) data.importedAt = null; // a stored importedAt that is not a timestamp reads as none
+  return { data, updateTime: body.updateTime };
 }
 
 export async function main(argv = process.argv.slice(2)) {

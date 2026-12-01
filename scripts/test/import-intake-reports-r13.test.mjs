@@ -125,7 +125,7 @@ test('fix 2: every row the plan writes, holds, leaves unchanged or refuses for i
   const stored = new Map();
   const first = buildPlan({ rows, lookups, stored, allowTestFamily: false, confirm: new Set() });
   // the second row's stored report equals the sheet's, so it is unchanged
-  stored.set('pike-sky', first.accepted.find((a) => a.athlete.id === 'pike-sky').row.report);
+  stored.set('pike-sky', { ...first.accepted.find((a) => a.athlete.id === 'pike-sky').row.report, importedAt: '2026-12-03T20:14:00Z' });
   const plan = buildPlan({ rows, lookups, stored, allowTestFamily: false, confirm: new Set() });
   const text = formatPlan(plan);
   assert.match(text, /row 2 {2}sheet "Max Pike Jr" {2}athlete Max Pike Jr, Pike family {2}new/);

@@ -25,7 +25,7 @@ const FAMILIES = {
 const finderOf = (families, asked = []) => async (email) => { asked.push(email); return families[email] ?? { error: `no portal family for ${email}` }; };
 const lookupsFor = (rows, families = FAMILIES) => lookupReadyRows(rows, finderOf(families));
 const CONTENT_OF_JORDAN = { ratings: { a1: 1, a2: 1, a3: 1, a4: 1 }, focus: { a1: null, a2: null, a3: null, a4: null }, notes: { enjoyed: null, swing: null, coach: null }, predictedSpeed: 80, powerScore: 200, writtenBy: null };
-const STORED = () => new Map([['jordan', { ...CONTENT_OF_JORDAN, status: 'released' }], ['sage-parker', { ...CONTENT_OF_JORDAN, status: 'hidden' }]]);
+const STORED = () => new Map([['jordan', { ...CONTENT_OF_JORDAN, status: 'released' }], ['sage-parker', { ...CONTENT_OF_JORDAN, status: 'hidden', importedAt: '2026-12-03T20:14:00Z' }]]);
 const fixturePlan = async (extra = {}) => {
   const recs = sheet();
   const heads = matchHeaders(recs[0]);
@@ -182,7 +182,7 @@ test('an identical ready row is unchanged (counted, not written, not a refusal),
   const stored = new Map([['sage-parker', { ...sage.report, status: 'released' }]]);
   const plan = buildPlan({ rows: [sage], lookups: await lookupsFor([sage]), stored });
   assert.deepEqual([plan.accepted.length, plan.unchanged.length, plan.refusals.length], [0, 1, 0]);
-  const hidden = buildPlan({ rows: [sage], lookups: await lookupsFor([sage]), stored: new Map([['sage-parker', { ...sage.report, status: 'hidden' }]]) });
+  const hidden = buildPlan({ rows: [sage], lookups: await lookupsFor([sage]), stored: new Map([['sage-parker', { ...sage.report, status: 'hidden', importedAt: '2026-12-03T20:14:00Z' }]]) });
   assert.equal(hidden.unchanged.length, 1);
   assert.ok(sameContent(sage.report, { ...sage.report }));
   assert.ok(!sameContent(sage.report, { ...sage.report, powerScore: 1 }));

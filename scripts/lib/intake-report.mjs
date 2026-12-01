@@ -236,6 +236,8 @@ export function mentionedNames(row, others) {
     && new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(n)}(?![\\p{L}\\p{N}])`, 'iu').test(blob));
 }
 
+/** Pure: a stored report has an import time when its importedAt reads as a timestamp (the script hands in null for a stored field that is not one). */
+const hasStoredTime = (report) => typeof report?.importedAt === 'string' && !Number.isNaN(Date.parse(report.importedAt));
 /** The athlete as the owner checks a row: the whole name as the portal has it, and the family's name. */
 const whoIs = (athlete, household) => `${athlete.name}, ${household?.name ?? 'no family name'}`;
 const CONFIRMED = (why) => `confirmed by you (held because ${why})`;
@@ -277,9 +279,9 @@ export function buildPlan({ rows, lookups, stored, allowTestFamily = false, conf
     const l = found.get(r.rowNumber);
     if (l && !reasons.get(r.rowNumber).length) {
       const old = stored.get(l.athlete.id) ?? null;
-      if (old && sameContent(old, r.report)) { unchanged.push({ row: r, athlete: l.athlete, household: l.household }); continue; }
+      if (old && sameContent(old, r.report) && (old.status === 'released' || hasStoredTime(old))) { unchanged.push({ row: r, athlete: l.athlete, household: l.household }); continue; }
       if (old?.status === 'released') { reasons.get(r.rowNumber).push('this athlete\'s report is already released and the sheet differs; pull it back first'); continue; }
-      const kind = old ? 'replace' : 'new';
+      const kind = old ? (hasStoredTime(old) ? 'replace' : 'repair') : 'new';
       if (grades.get(r.rowNumber).grade === 'held') {
         const why = grades.get(r.rowNumber).why;
         const words = confirmWords(l.athlete.id, r.nameCell ?? r.name, r.email);
@@ -324,7 +326,7 @@ export function formatPlan(plan, { ignored = [], unknown = [], blank = 0 } = {})
   if (short.length) out.push(`Rows with fewer cells than the header, read as not ready: ${short.length > 1 ? 'rows' : 'row'} ${short.length > 1 ? `${short.slice(0, -1).join(', ')} and ${short[short.length - 1]}` : short[0]}.`);
   const line = ({ row, athlete, household, kind, confirmed, why }) => {
     const c = filledCount(row.report);
-    return `  row ${row.rowNumber}  sheet "${row.name}"  athlete ${whoIs(athlete, household)}  ${kind === 'new' ? 'new' : kind === 'replace' ? 'replaces the unreleased report' : 'unchanged'}  (${c.ratings} ratings, ${c.focus} focus lines, ${c.notes} notes, ${c.numbers} numbers)${confirmed ? `  ${CONFIRMED(why)}` : ''}`;
+    return `  row ${row.rowNumber}  sheet "${row.name}"  athlete ${whoIs(athlete, household)}  ${kind === 'new' ? 'new' : kind === 'replace' ? 'replaces the unreleased report' : kind === 'repair' ? 'replaces a report with no import time' : 'unchanged'}  (${c.ratings} ratings, ${c.focus} focus lines, ${c.notes} notes, ${c.numbers} numbers)${confirmed ? `  ${CONFIRMED(why)}` : ''}`;
   };
   out.push(plan.accepted.length ? 'Would write:' : 'Nothing to write.');
   out.push(...plan.accepted.map(line));

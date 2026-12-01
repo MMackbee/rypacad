@@ -191,3 +191,34 @@ test('item 5: the sample sheet has a held initial with its words and a disagreei
   assert.deepEqual(plan.refusals.map((f) => f.name), ['Reese Q.']);
   assert.match(formatPlan(plan), new RegExp(`--confirm ${confirmWords('sage-parker', sage.nameCell, sage.email)}`));
 });
+
+// ---- item 12: a stored hidden report with no import time is written again -------------------------------------------------------
+
+test('item 12: a stored hidden report whose importedAt is missing or not a time is replaced, never "unchanged", whatever its content', async () => {
+  const rows = rowsOf([['Sky Lark', PAT]]);
+  const lookups = await lookupReadyRows(rows, familyFor);
+  const same = { ...rows[0].report, status: 'hidden' };
+  const plan = (importedAt) => buildPlan({ rows, lookups, stored: new Map([['lark-sky', { ...same, importedAt }]]) });
+  for (const importedAt of [undefined, null, 'not a time', 5]) {
+    const p = plan(importedAt);
+    assert.equal(p.unchanged.length, 0, String(importedAt));
+    assert.deepEqual(p.accepted.map((a) => [a.athlete.id, a.kind]), [['lark-sky', 'repair']], String(importedAt));
+    assert.match(formatPlan(p), /row 2 {2}sheet "Sky Lark" {2}athlete Sky Lark, Lark family {2}replaces a report with no import time/);
+  }
+  const ok = plan('2026-12-03T20:14:00.250000Z');
+  assert.deepEqual([ok.accepted.length, ok.unchanged.length], [0, 1], 'a stored time keeps the row unchanged');
+});
+
+test('item 12: a released report is never touched, and a hold or a refusal still applies first', async () => {
+  const rows = rowsOf([['Sky Lark', PAT], ['Kit', PAT], ['Kit M.', 'x@example.test']]);
+  const lookups = await lookupReadyRows(rows, familyFor);
+  const body = { ...rows[0].report };
+  const released = buildPlan({ rows: [rows[0]], lookups, stored: new Map([['lark-sky', { ...body, status: 'released', importedAt: null }]]) });
+  assert.deepEqual([released.accepted.length, released.unchanged.length, released.refusals.length], [0, 1, 0]);
+  const differs = buildPlan({ rows: [rows[0]], lookups, stored: new Map([['lark-sky', { ...body, powerScore: 1, status: 'released', importedAt: null }]]) });
+  assert.match(differs.refusals[0].reasons.join(), /already released/);
+  const held = buildPlan({ rows: [rows[1]], lookups, stored: new Map([['lark-kit', { ...rows[1].report, status: 'hidden', importedAt: null }]]) });
+  assert.deepEqual([held.accepted.length, held.held.length], [0, 1], 'held until its words are given');
+  const given = buildPlan({ rows: [rows[1]], lookups, stored: new Map([['lark-kit', { ...rows[1].report, status: 'hidden', importedAt: null }]]), confirm: new Set([confirmWords('lark-kit', 'Kit', PAT)]) });
+  assert.deepEqual(given.accepted.map((a) => a.kind), ['repair']);
+});
