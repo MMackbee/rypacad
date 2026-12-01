@@ -135,7 +135,7 @@ test('three notes with line breaks are named together in one refusal, by row, he
     good('Ann\u001b[1ARay', 'e@example.com', { 'Parallax & Swing Comment': '"x\ry"' }),
   ];
   const text = raw(HEADER, rows);
-  const expected = 'a cell must be one line. Row 2 "Coach Notes" (Nico Whitfield); row 5 "What We Enjoyed" (Sage Parker); row 9 "Parallax & Swing Comment" (Ann\\u001b[1ARay). Remove the line breaks inside those cells and download the sheet again.';
+  const expected = 'a cell must be one line. Row 2 "Coach Notes" (Nico Whitfield); row 4 "What We Enjoyed" (Sage Parker); row 6 "Parallax & Swing Comment" (Ann\\u001b[1ARay). Remove the line breaks inside those cells and download the sheet again.';
   assert.equal(refusal(text), expected);
   const r = runScript('three.csv', text);
   assert.equal(r.status, 1);
@@ -165,20 +165,20 @@ test('every line break kind inside a cell counts (LF, CRLF, a lone CR), and the 
   assert.match(refusal(old), /^a cell must be one line\. Row 2 "What We Enjoyed" \(Nico Whitfield\)\./);
 });
 
-test('a quote never closed is its own refusal naming the row where it opened, counted in the file\'s own lines', () => {
+test('a quote never closed is its own refusal naming the sheet row it opened on, whatever line breaks came before', () => {
   assert.throws(() => parseCsv('a,b\n1,"never closed\n2,3\n'), /^Error: Row 2: a quoted cell is never closed/);
   const after = `${HEADER.join(',')}\n${good('Sage Parker', 'a@example.com', { 'Coach Notes': '"two\nlines"' }).join(',')}\n${good('Zed Q', 'b@example.com', { 'Coach Notes': '"open' }).join(',')}\n${good('Mo Vee', 'c@example.com').join(',')}\n`;
-  assert.match(refusal(after), /^Row 4: a quoted cell is never closed/);
-  // an unclosed quote in the same record as a cell that ran over a line break names the line it opened on
+  assert.match(refusal(after), /^Row 3: a quoted cell is never closed/);
+  // an unclosed quote in the same record as a cell that ran over a line break names that record's sheet row
   const sameRecord = `${HEADER.join(',')}\n${good('"Sage\nParker"', 'a@example.com', { 'Coach Notes': '"open' }).join(',')}\n`;
-  assert.match(refusal(sameRecord), /^Row 3: a quoted cell is never closed/);
+  assert.match(refusal(sameRecord), /^Row 2: a quoted cell is never closed/);
   const r = runScript('unclosed.csv', after);
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /Nothing was read.*refused whole.*Row 4: a quoted cell is never closed/s);
+  assert.match(r.stderr, /Nothing was read.*refused whole.*Row 3: a quoted cell is never closed/s);
 });
 
-test('the other parse refusals count the file\'s own lines too, and a row with more cells than the header still refuses the file', () => {
-  assert.throws(() => parseCsv('a,b\n"x\ny",1\n3,x"y\n'), /Row 4: a quote inside a cell that did not start with one/);
+test('the other parse refusals name the sheet\'s row too, and a row with more cells than the header still refuses the file', () => {
+  assert.throws(() => parseCsv('a,b\n"x\ny",1\n3,x"y\n'), /Row 3: a quote inside a cell that did not start with one/);
   assert.throws(() => parseCsv('a,b\n1,2,3\n'), /Row 2: has 3 cells; the header row has 2/);
   const wide = raw(HEADER, [good('Sage Parker', 'a@example.com').concat(['extra'])]);
   assert.match(refusal(wide), /Row 2: has 23 cells; the header row has 22/);

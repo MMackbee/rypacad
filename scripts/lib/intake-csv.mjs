@@ -15,50 +15,41 @@ export function decodeUtf8(bytes) {
 
 /**
  * Parses CSV text (BOM, CRLF or LF, quoted cells with commas and quotes) into records of cells, strictly: it throws an
- * Error naming the row, by the file's own line number (the line a cell opened on for a quote never closed, else the line
- * the record started on), for a quote never closed, a quote inside a cell that did not start with one, text after a
- * closing quote, or a row with more cells than the header's. A quoted cell that runs over a line
- * break is read as one cell with a line feed in it, so that checkCells can name it; the file is refused whole for it. A row
- * with fewer cells is read as if its missing trailing cells were empty (the row carries a non-enumerable `padded` flag);
- * an empty row is left as it is. The records carry non-enumerable `starts` (the line each record starts on) and `opened`
- * (the line a cell that holds a line break opened on, by record and cell number).
+ * Error naming the sheet's row (the header is row 1 and each record after it the next row, however many lines of the file
+ * a record took) and, when the reader has it, the row's Name cell, for a quote never closed, a quote inside a cell that
+ * did not start with one, text after a closing quote, or a row with more cells than the header's. A quoted cell that runs
+ * over a line break is read as one cell with a line feed in it, so that checkCells can name it; the file is refused whole
+ * for it. A row with fewer cells is read as if its missing trailing cells were empty (the row carries a non-enumerable
+ * `padded` flag); an empty row is left as it is.
  */
 export function parseCsv(input) {
   const text = String(input).replace(/^\uFEFF/, '');
   const rows = [];
-  const starts = [1];
-  const opened = new Map();
   let row = [];
   let cell = '';
   let quoted = false;
   let closed = false; // a quoted cell has just closed: only a comma, a line break or the end may follow
-  let line = 1; // the line of the file the reader is on
-  let openLine = 1; // the line the current quoted cell opened on
-  let broke = false; // the current quoted cell has run over a line break
-  const bad = (why, at = starts[rows.length]) => { throw new Error(`Row ${at}: ${why}`); };
-  const endCell = () => { row.push(cell); cell = ''; closed = false; broke = false; };
-  const lineBreakInCell = () => { line++; if (!broke) { broke = true; opened.set(`${rows.length}:${row.length}`, openLine); } };
+  const bad = (why) => { throw new Error(refusalAt(rows.length + 1, why, rows.length ? row[nameColumn(rows[0])] : undefined)); };
+  const endCell = () => { row.push(cell); cell = ''; closed = false; };
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
     if (quoted) {
-      if (c === '\r') { cell += '\n'; lineBreakInCell(); if (text[i + 1] === '\n') i++; } else if (c === '\n') { cell += c; lineBreakInCell(); } else if (c !== '"') cell += c;
+      if (c === '\r') { cell += '\n'; if (text[i + 1] === '\n') i++; } else if (c !== '"') cell += c;
       else if (text[i + 1] === '"') { cell += '"'; i++; } else { quoted = false; closed = true; }
     } else if (c === ',') endCell();
     else if (c === '\n' || c === '\r') {
       if (c === '\r' && text[i + 1] === '\n') i++;
-      endCell(); rows.push(row); row = []; line++; starts.push(line);
+      endCell(); rows.push(row); row = [];
     } else if (closed) bad('text follows a closing quote');
-    else if (c === '"') { if (cell !== '') bad('a quote inside a cell that did not start with one'); quoted = true; openLine = line; } else cell += c;
+    else if (c === '"') { if (cell !== '') bad('a quote inside a cell that did not start with one'); quoted = true; } else cell += c;
   }
-  if (quoted) bad('a quoted cell is never closed', openLine);
+  if (quoted) bad('a quoted cell is never closed');
   if (cell !== '' || row.length || closed) { endCell(); rows.push(row); }
-  Object.defineProperty(rows, 'starts', { value: starts });
-  Object.defineProperty(rows, 'opened', { value: opened });
   const width = rows.length ? rows[0].length : 0;
   rows.forEach((r, i) => {
     if (!i) return;
     if (r.every((c) => c.trim() === '')) return;
-    if (r.length > width) throw new Error(lineBreakRefusal(rows) ?? `Row ${starts[i]}: has ${r.length} cells; the header row has ${width}`);
+    if (r.length > width) throw new Error(lineBreakRefusal(rows) ?? refusalAt(i + 1, `has ${r.length} cells; the header row has ${width}`, r[nameColumn(rows[0])]));
     if (r.length < width) {
       while (r.length < width) r.push('');
       Object.defineProperty(r, 'padded', { value: true });
@@ -68,20 +59,27 @@ export function parseCsv(input) {
 }
 
 const MAX_LISTED = 50;
+/** Pure: the index of the header's Name column, or -1. */
+const nameColumn = (head) => head.findIndex((h) => String(h).replace(/\s+/g, ' ').trim().toLowerCase() === 'name');
+/** Pure: "Row <n>: <why>" with the row's Name cell after it when there is one, invisible characters shown. */
+const refusalAt = (row, why, name) => {
+  const who = typeof name === 'string' ? name.trim() : '';
+  return visible(`Row ${row}: ${why}${who ? ` (${who})` : ''}`);
+};
 
 /**
- * Pure: the refusal for a file whose cells hold line breaks, listing every such cell by the line it opened on, its
+ * Pure: the refusal for a file whose cells hold line breaks, listing every such cell by its sheet row, its
  * heading and its row's Name cell (invisible characters shown), or null when no cell holds one.
  */
 export function lineBreakRefusal(records) {
   const head = records[0] ?? [];
-  const nameAt = head.findIndex((h) => String(h).replace(/\s+/g, ' ').trim().toLowerCase() === 'name');
+  const nameAt = nameColumn(head);
   const hits = [];
   records.forEach((r, i) => r.forEach((cell, n) => {
     if (!/[\r\n]/.test(cell)) return;
     const heading = String(head[n] ?? '').trim() || `Column ${n + 1}`;
     const who = i && nameAt >= 0 ? String(r[nameAt] ?? '').trim() : '';
-    hits.push({ at: records.opened?.get(`${i}:${n}`) ?? records.starts?.[i] ?? i + 1, heading, who: who || 'no name' });
+    hits.push({ at: i + 1, heading, who: who || 'no name' });
   }));
   if (!hits.length) return null;
   const list = hits.slice(0, MAX_LISTED).map((h, k) => `${k ? 'row' : 'Row'} ${h.at} "${h.heading}" (${h.who})`).join('; ');
