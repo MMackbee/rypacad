@@ -103,10 +103,10 @@ test('item 1: --confirm takes one <athleteId>:<code> per held row; the parser ac
 test('item 2: the plan\'s "would write" line and the run\'s written line carry "confirmed by you" and the reason', async () => {
   const plan = await planFor([['Sky L.', PAT]], new Set([confirmWords('lark-sky', 'Sky L.', PAT)]));
   const text = formatPlan(plan);
-  assert.match(text, /row 2 {2}sheet "Sky L\." {2}athlete Sky Lark, Lark family {2}new {2}\(.*\) {2}confirmed by you \(held because the Name cell gives only the initial "L" for the surname; family surname: o'brien\)/);
+  assert.match(text, /row 2 {2}sheet "Sky L\." {2}athlete Sky Lark, Lark family {2}new {2}\(.*\) {2}confirmed by you; the Name cell gives only the initial "L" for the surname; family surname: o'brien/);
   assert.doesNotMatch(text, /Held for your confirmation/);
   const line = report.writtenLine(plan.accepted[0]);
-  assert.equal(line, '  row 2  sheet "Sky L."  athlete Sky Lark, Lark family  written, confirmed by you (held because the Name cell gives only the initial "L" for the surname; family surname: o' + "'" + 'brien)');
+  assert.equal(line, '  row 2  sheet "Sky L."  athlete Sky Lark, Lark family  written, confirmed by you; the Name cell gives only the initial "L" for the surname; family surname: o' + "'" + 'brien');
 });
 
 test('item 2: a row that was not held carries no confirmation words', async () => {
@@ -172,8 +172,8 @@ test('item 4: the plan holds a row typed with a straight apostrophe for a record
 test('item 5: the plan prints whole names and no rating, note or number', async () => {
   const plan = await planFor([['Kit', PAT], ['Sky L.', PAT], ['Dee O\'Brien', PAT]], new Set([confirmWords('lark-sky', 'Sky L.', PAT)]));
   const text = formatPlan(plan);
-  assert.match(text, /athlete Dee O’Brien {2}guardian Pat Lark O’Brien {2}the sheet's name is the portal's whole name and its surname is the family's; family surname: o'brien/);
-  assert.match(text, /athlete Kit Lark {2}guardian Pat Lark O’Brien {2}the Name cell has no surname/);
+  assert.match(text, /athlete Dee O’Brien {2}guardian Pat Lark O’Brien {2}would be a new report {2}the sheet's name is the portal's whole name and its surname is the family's; family surname: o'brien/);
+  assert.match(text, /athlete Kit Lark {2}guardian Pat Lark O’Brien {2}would be a new report {2}the Name cell has no surname/);
   assert.doesNotMatch(text, /Sample note|\b4\b notes/);
 });
 

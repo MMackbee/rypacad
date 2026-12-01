@@ -180,8 +180,8 @@ test('item 4: the plan lists what is held, with how the names agree and one copy
   const plan = await planFor([SKY, ['Moss', 'mia@example.com'], ['Bare Lee', 'mia@example.com'], ['Zed Lee', 'mia@example.com']]);
   const text = formatPlan(plan);
   assert.ok(text.includes('Held for your confirmation (not written).'));
-  assert.match(text, /row 3 {2}sheet "Moss" {2}athlete Moss Lee {2}guardian none on record {2}the Name cell has no surname/);
-  assert.match(text, /row 4 {2}sheet "Bare Lee" {2}athlete Bare {2}guardian none on record {2}the athlete's record has no surname/);
+  assert.match(text, /row 3 {2}sheet "Moss" {2}athlete Moss Lee {2}guardian none on record {2}would be a new report {2}the Name cell has no surname/);
+  assert.match(text, /row 4 {2}sheet "Bare Lee" {2}athlete Bare {2}guardian none on record {2}would be a new report {2}the athlete's record has no surname/);
   assert.doesNotMatch(text, /To write all of the held rows/);
   assert.ok(text.includes(`    ${cw('lee-moss', 'Moss')}  # row 3: "Moss" is Moss Lee (guardian none on record)`), 'the copyable line for Moss');
   assert.ok(text.includes(`    ${cw('lee-bare', 'Bare Lee')}  # row 4: `), 'the copyable line for Bare');

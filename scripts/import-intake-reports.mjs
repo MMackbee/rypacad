@@ -44,7 +44,7 @@ import { fileURLToPath } from 'node:url';
 import { withDocId } from './lib/doc-shape.mjs';
 import { resolveTarget, queryCollection, eqFilter, getDoc, docName, fsFields, fsDecode, commit, PROJECT_ID } from './lib/firestore-rest.mjs';
 import {
-  REPORT_ID, resolveFamily, usersForEmail, stopBeforeWrite, writtenLine, parseCsv, decodeUtf8, checkCells, checkPadded, matchHeaders, readRows, lookupReadyRows, buildPlan, formatPlan, parseConfirmFile, buildReportWrites, parseImportArgs, sizeProblem, visible,
+  REPORT_ID, resolveFamily, usersForEmail, stopBeforeWrite, writtenLine, parseCsv, decodeUtf8, checkCells, checkPadded, matchHeaders, readRows, lookupReadyRows, buildPlan, formatPlan, planEndLine, parseConfirmFile, buildReportWrites, parseImportArgs, sizeProblem, visible,
 } from './lib/intake-report.mjs';
 
 const USAGE = 'Usage: node scripts/import-intake-reports.mjs --file <csv> [--confirm <athleteId>:<code>]... [--confirm-file <path>] [--prod] [--allow-test-family] [--yes]\nWithout --yes it only prints its plan and writes nothing.';
@@ -70,7 +70,7 @@ export async function main(argv = process.argv.slice(2)) {
       if (fs.statSync(args.confirmFile).size > 1_000_000) { console.error('Nothing was read. The confirmations file is over 1 MB.'); return 1; }
       fileText = decodeUtf8(fs.readFileSync(args.confirmFile));
     } catch (e) { console.error(`Cannot read ${visible(args.confirmFile)}: ${visible(e.message)}`); return 1; }
-    if (fileText.error) { console.error(`Nothing was read. ${fileText.error}`); return 1; }
+    if (fileText.error) { console.error(`Nothing was read. The confirmations file ${visible(args.confirmFile)} must be a plain text file saved as UTF-8.`); return 1; }
     const parsed = parseConfirmFile(fileText.text);
     if (parsed.error) { console.error(parsed.error); return 1; }
     for (const words of parsed.confirm) confirm.add(words);
@@ -128,7 +128,7 @@ export async function main(argv = process.argv.slice(2)) {
   const plan = buildPlan({ rows, lookups, stored, allowTestFamily: args.allowTestFamily, confirm });
   console.log(formatPlan(plan, { ignored: heads.ignored, unknown: heads.unknown, blank }));
   if (!args.yes) {
-    console.log(plan.unusedConfirms.length ? '\nNothing was written. A run with --yes would stop until the unused confirmations are removed.' : '\nNothing was written. Run again with --yes to write the rows under "Would write".');
+    console.log(planEndLine(plan));
     return 0;
   }
   // A confirmation that matched no held row is a stale command: nothing is written until it is fixed.

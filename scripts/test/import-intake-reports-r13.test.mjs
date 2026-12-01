@@ -59,10 +59,10 @@ const TABLE = [
   ['Sky Ann Parker', 'Sky Parker', 'held', 'rest of the name differs'],
   ['Sky Parker', 'Sky Ann Parker', 'held', 'rest of the name differs'],
   ['Sky Ann Parker', 'Sky Lee Parker', 'held', 'rest of the name differs'],
-  ['Max Pike Jr', 'Max Pike', 'held', 'rest of the name differs'],
-  ['Max Pike', 'Max Pike Jr', 'held', 'rest of the name differs'],
+  ['Max Pike Jr', 'Max Pike', 'held', 'differ only by a suffix on one side'],
+  ['Max Pike', 'Max Pike Jr', 'held', 'differ only by a suffix on one side'],
   ['Max Pike Jr', 'Max Pike Sr', 'held', 'rest of the name differs'],
-  ['Max Pike 2nd', 'Max Pike', 'held', 'rest of the name differs'],
+  ['Max Pike 2nd', 'Max Pike', 'held', 'differ only by a suffix on one side'],
   // held: a record with no surname
   ['Sky Parker', 'Sky', 'held', 'no surname'],
   ['Sky Parker', '', 'held'],
@@ -136,7 +136,7 @@ test('fix 2: every row the plan writes, holds, leaves unchanged or refuses for i
   const text = formatPlan(plan);
   assert.match(text, /row 2 {2}sheet "Max Pike Jr" {2}athlete Max Pike Jr {2}guardian none on record/);
   assert.match(text, /row 3 {2}sheet "sky PIKE" {2}athlete Sky Pike, Pike family {2}unchanged/);
-  assert.match(text, /row 4 {2}sheet "Dot P\." {2}athlete Dot Pike {2}guardian none on record {2}the Name cell gives only the initial "P"/);
+  assert.match(text, /row 4 {2}sheet "Dot P\." {2}athlete Dot Pike {2}guardian none on record {2}would be a new report {2}the Name cell gives only the initial "P"/);
   assert.match(text, /row 5: the sheet's surname does not match .*\(sheet "Ann Poole", athlete Ann Pike, Pike family\)/);
   assert.doesNotMatch(text, /athlete [A-Z][a-z]+ [A-Z]\.(?!,)/, 'no first name and initial stands for an athlete');
 });
@@ -144,7 +144,7 @@ test('fix 2: every row the plan writes, holds, leaves unchanged or refuses for i
 test('fix 2: a row held and then confirmed shows the whole name too, and the plan prints no rating, note or number', async () => {
   const plan = await planFor([['Dot P.']], { confirm: new Set([confirmWords('pike-dot', 'Dot P.', 'pat@example.com')]) });
   const text = formatPlan(plan);
-  assert.match(text, /row 2 {2}sheet "Dot P\." {2}athlete Dot Pike, Pike family {2}new {2}\(.*\) {2}confirmed by you \(held because the Name cell gives only the initial "P" for the surname; the family's record gives no surname\)/);
+  assert.match(text, /row 2 {2}sheet "Dot P\." {2}athlete Dot Pike, Pike family {2}new {2}\(.*\) {2}confirmed by you; the Name cell gives only the initial "P" for the surname; the family's record gives no surname/);
   assert.doesNotMatch(text, /Sample note/);
 });
 

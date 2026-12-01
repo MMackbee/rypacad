@@ -199,8 +199,8 @@ test('the plan holds no rating, note or number, only names and counts', async ()
   const text = formatPlan(plan, { ignored: heads.ignored, unknown: heads.unknown, blank: 2 });
   assert.doesNotMatch(text, /SAMPLE|a comma|line break/);
   assert.doesNotMatch(text, /\b(88|90\.5|95|350|300)\b/);
-  assert.match(text, /row 2 {2}sheet "Nico Whitfield" {2}athlete Nico Whitfield {2}guardian Dana Whitfield {2}the sheet's name is the portal's whole name and its surname is the family's; family surname: whitfield/);
-  assert.ok(text.includes(`\n  row 3  sheet "Sage P."  athlete Sage Parker  guardian Sam Parker  the Name cell gives only the initial "P" for the surname; family surname: parker\n    ${SAGE_WORDS}  # row 3: "Sage P." is Sage Parker (guardian Sam Parker)\n`));
+  assert.match(text, /row 2 {2}sheet "Nico Whitfield" {2}athlete Nico Whitfield {2}guardian Dana Whitfield {2}would be a new report {2}the sheet's name is the portal's whole name and its surname is the family's; family surname: whitfield/);
+  assert.ok(text.includes(`\n  row 3  sheet "Sage P."  athlete Sage Parker  guardian Sam Parker  would replace the unreleased report  the Name cell gives only the initial "P" for the surname; family surname: parker\n    ${SAGE_WORDS}  # row 3: "Sage P." is Sage Parker (guardian Sam Parker)\n`));
   assert.match(text, /Ignored \(test columns, not imported\): Top Right \(kg\)/);
   assert.match(text, /Totals: 0 confirmed, to be written; 7 held, waiting for confirmation; \d+ refused; 0 unchanged; 1 warnings; 1 not ready\./);
 });
@@ -301,7 +301,7 @@ test('the plan: a sheet whose surname contradicts the athlete is refused with bo
   assert.equal(plan.refusals.length, 1);
   assert.match(formatPlan(plan), /the sheet's surname does not match the athlete found for this email \(sheet "Sky Moon", athlete Sky Field, /);
   const text = formatPlan(plan);
-  assert.match(text, /row 3 {2}sheet "Moss F\." {2}athlete Moss Field {2}guardian none on record/);
+  assert.match(text, /row 3 {2}sheet "Moss F\." {2}athlete Moss Field {2}guardian none on record {2}would be a new report {2}/);
   assert.match(text, /row 2: the sheet's surname does not match/);
 });
 

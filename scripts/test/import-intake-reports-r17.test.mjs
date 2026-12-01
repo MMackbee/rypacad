@@ -54,7 +54,7 @@ const TABLE = [
   ['Max Pike Jnr', 'Max Pike Jnr', 'Dana Pike Jnr', 'verified'],
   ['Max Pike Stone', 'Max Pike Stone', 'Dana Pike', 'held', NOT_FAMILY],
   ['Max Pike Esq', 'Max Pike Esq', 'Dana Pike', 'held', NOT_FAMILY],
-  ['Max Pike P Jnr', 'Max Pike P Jnr', 'Dana Pike', 'held', NOT_FAMILY],
+  ['Max Pike P Jnr', 'Max Pike P Jnr', 'Dana Pike', 'held', 'initial'],
   ['Max Pike P', 'Max Pike P', 'Dana Pike', 'held', 'initial'],
   ['Max Stone', 'Max Stone', 'Dana Pike', 'held', NOT_FAMILY],
   ['Max Jnr', 'Max Jnr', 'Dana Pike Jnr', 'held', SUFFIX_ONLY],
@@ -89,7 +89,7 @@ test('item 3: the one surname given to nameGrade is the only way to verified; th
   assert.equal(nameGrade('Max Pike', 'Max Pike').grade, 'held', 'no surname given');
   assert.equal(nameGrade('Max Pike', 'Max Pike', null).grade, 'held');
   assert.equal(nameGrade('Max Pike', 'Max Pike', 'stone').grade, 'held');
-  assert.equal(nameGrade('Max Pike V', 'Max Pike V', 'pike').grade, 'held', 'an initial-looking last word stays held');
+  assert.equal(nameGrade('Max Pike V', 'Max Pike V', 'pike').grade, 'verified', 'V is a Roman numeral, a suffix, as everywhere else: advice only');
   assert.equal(nameGrade('Max Pike', 'Max Pine', 'pike').grade, 'refused');
 });
 
@@ -128,9 +128,9 @@ test("A2, A4: a held row shows how the names agree and the family's surname, the
   const text = formatPlan(plan);
   const lines = text.split('\n');
   const at = lines.findIndex((l) => l.startsWith('  row 2  sheet "Max Pike"'));
-  assert.equal(lines[at], `  row 2  sheet "Max Pike"  athlete Max Pike  guardian Dana Pike Jnr  the sheet's name is the portal's whole name and its surname is the family's; family surname: pike`);
+  assert.equal(lines[at], `  row 2  sheet "Max Pike"  athlete Max Pike  guardian Dana Pike Jnr  would be a new report  the sheet's name is the portal's whole name and its surname is the family's; family surname: pike`);
   assert.equal(lines[at + 1], `    ${wordsFor('pike-max', 'Max Pike')}  # row 2: "Max Pike" is Max Pike (guardian Dana Pike Jnr)`);
-  assert.match(lines[lines.findIndex((l) => l.startsWith('  row 3  sheet "Sky Stone"'))], /athlete Sky Stone {2}guardian Dana Pike Jnr {2}the surname is not the family's name on the portal; family surname: pike$/);
+  assert.match(lines[lines.findIndex((l) => l.startsWith('  row 3  sheet "Sky Stone"'))], /athlete Sky Stone {2}guardian Dana Pike Jnr {2}would be a new report {2}the surname is not the family's name on the portal; family surname: pike$/);
   // Each printed line, put in a file, is read back as exactly its own confirmation.
   const file = lines.filter((l) => l.startsWith('    ') && / # row /.test(l)).join('\n');
   assert.deepEqual(parseConfirmFile(file).confirm, [wordsFor('pike-max', 'Max Pike'), wordsFor('pike-sky', 'Sky Stone')]);
@@ -151,7 +151,7 @@ test('A1, A6: a confirmed row is written and still says why its name was held; t
   const plan = await planFor(['Max Pike', 'Sky Stone'], PIKE, { confirm: new Set([wordsFor('pike-sky', 'Sky Stone')]) });
   assert.deepEqual(plan.accepted.map((a) => [a.athlete.id, a.confirmed]), [['pike-sky', true]]);
   const text = formatPlan(plan);
-  assert.match(text, /row 3 {2}sheet "Sky Stone" {2}athlete Sky Stone, Jnr family .*confirmed by you \(held because the surname is not the family's name on the portal; family surname: pike\)/);
+  assert.match(text, /row 3 {2}sheet "Sky Stone" {2}athlete Sky Stone, Jnr family .*confirmed by you; the surname is not the family's name on the portal; family surname: pike/);
   assert.match(text, /Totals: 1 confirmed, to be written; 1 held, waiting for confirmation; 0 refused; 0 unchanged; /);
   assert.equal(text.split('\n').filter((l) => / # row /.test(l)).length, 1, 'only the unconfirmed row is listed under Held');
 });

@@ -60,13 +60,20 @@ export const familySurname = (household) => surnameOfName(household?.guardian?.n
 /** Pure: how a comparable name stands at the surname: 'none' (one word), 'suffix' (only suffix words after the first word), or its last word before any suffix: 'real', 'initial' (one letter) or 'weak' (no letter). */
 function surnameOf(words) {
   let end = words.length;
-  while (end > 1 && SUFFIXES.has(words[end - 1])) end--;
+  while (end > 1 && suffixLike(words[end - 1])) end--;
   if (words.length < 2) return { kind: 'none' };
   if (end < 2) return { kind: 'suffix' };
   const last = words[end - 1];
   const n = lettersIn(last);
   return { kind: n >= 2 ? 'real' : n === 1 ? 'initial' : 'weak', last };
 }
+
+/** Pure: the two comparable names are the same once trailing suffix words are set aside, and one of them has none (a suffix on one side only). */
+const sameCore = (c, a) => {
+  const core = (w) => { let n = w.length; while (n > 1 && suffixLike(w[n - 1])) n--; return w.slice(0, n); };
+  const [x, y] = [core(c), core(a)];
+  return x.length === y.length && x.every((w, i) => w === y[i]) && (x.length === c.length || y.length === a.length);
+};
 
 /**
  * Pure: how the sheet's Name cell stands against the athlete found for the row's email, as advice for the owner: no grade writes a row.
@@ -75,7 +82,7 @@ function surnameOf(words) {
  *   whole name (surnameOfName) is the family's surname (familySurname, passed in).
  * refused: both have a real surname and the surnames differ; or one side gives only an initial for the surname and it is not the first
  *   letter of the other side's surname (or initial). A real surname is the last word once generational suffix words
- *   (jr, sr, junior, senior, ii, iii, iv, 2nd, 3rd, 4th) are set aside, when it has two or more letters and is not the first word.
+ *   (suffixLike: jr, jnr, sr, snr, junior, senior, Roman numerals, ordinals, in any punctuation) are set aside, when it has two or more letters and is not the first word.
  * held: every other case (the first name is all that was matched): a one-word cell, an initial on either side, a suffix where a
  *   surname should be, the same surname with other words different, a record with no surname. The reason says what differs.
  * @return {{grade: 'verified'|'held'|'refused', why?: string}}
@@ -100,7 +107,7 @@ export function nameGrade(cell, athleteName, family = null) {
   if (sheet.kind === 'initial') return held(`the Name cell gives only the initial "${sheet.last.toUpperCase()}" for the surname`);
   if (rec.kind === 'initial') return held(`the athlete's record gives only the initial "${rec.last.toUpperCase()}" for the surname, so the sheet's surname could not be checked`);
   if (sheet.kind === 'real' && rec.kind === 'real') {
-    if (!same) return held('the surname agrees but the rest of the name differs (a middle name or a suffix on one side only)');
+    if (!same) return held(sameCore(c, a) ? 'the names differ only by a suffix on one side' : 'the surname agrees but the rest of the name differs (a middle name or a different suffix)');
     let core = c.length - 1;
     while (core >= 1 && suffixLike(c[core])) core--;
     return held(core < 1 ? 'the Name cell gives only a suffix where the surname should be, so the surname could not be checked'

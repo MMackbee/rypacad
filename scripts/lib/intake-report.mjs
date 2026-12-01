@@ -240,7 +240,9 @@ export function mentionedNames(row, others) {
 const hasStoredTime = (report) => typeof report?.importedAt === 'string' && !Number.isNaN(Date.parse(report.importedAt));
 /** The athlete as the owner checks a row: the whole name as the portal has it, and the family's name. */
 const whoIs = (athlete, household) => `${athlete.name}, ${household?.name ?? 'no family name'}`;
-const CONFIRMED = (why) => `confirmed by you (held because ${why})`;
+const CONFIRMED = (why) => `confirmed by you; ${why}`;
+const KIND = { new: 'new', replace: 'replaces the unreleased report', repair: 'replaces a report with no import time', unchanged: 'unchanged' };
+const WOULD = { new: 'would be a new report', replace: 'would replace the unreleased report', repair: 'would repair a report with no import time' };
 /** Pure: the run's line for one confirmed row it wrote: the Name cell as typed, the whole athlete and family, and why it was held. */
 export const writtenLine = ({ row, athlete, household, why }) => `  row ${row.rowNumber}  sheet "${row.name}"  athlete ${whoIs(athlete, household)}  written, ${CONFIRMED(why)}`;
 
@@ -319,6 +321,15 @@ export const stopBeforeWrite = (plan, { yes }) => {
   return unused ? `Nothing was written. ${unused}` : null;
 };
 
+/** Pure: the last line of a plan-only run: what the owner does next, from what the plan holds. */
+export function planEndLine(plan) {
+  const waiting = plan.held.filter((h) => !h.confirmed).length;
+  const nothing = '\nNothing was written.';
+  if (plan.unusedConfirms.length) return `${nothing} A run with --yes would stop until the unused confirmations are removed.`;
+  if (plan.accepted.length) return `${nothing} Run again with --yes to write the rows under "Would write".${waiting ? ` The ${waiting} held ${waiting === 1 ? 'row stays' : 'rows stay'} unwritten.` : ''}`;
+  return waiting ? `${nothing} Check the held rows, copy the lines you accept into a text file, and run again with --confirm-file <that file>.` : `${nothing} No row is waiting for your confirmation.`;
+}
+
 /** Pure: the plan as text. Holds counts and names, never a rating, a note or a number. */
 export function formatPlan(plan, { ignored = [], unknown = [], blank = 0 } = {}) {
   const out = [];
@@ -330,7 +341,7 @@ export function formatPlan(plan, { ignored = [], unknown = [], blank = 0 } = {})
   if (short.length) out.push(`Rows with fewer cells than the header, read as not ready: ${short.length > 1 ? 'rows' : 'row'} ${short.length > 1 ? `${short.slice(0, -1).join(', ')} and ${short[short.length - 1]}` : short[0]}.`);
   const line = ({ row, athlete, household, kind, confirmed, why }) => {
     const c = filledCount(row.report);
-    return `  row ${row.rowNumber}  sheet "${row.name}"  athlete ${whoIs(athlete, household)}  ${kind === 'new' ? 'new' : kind === 'replace' ? 'replaces the unreleased report' : kind === 'repair' ? 'replaces a report with no import time' : 'unchanged'}  (${c.ratings} ratings, ${c.focus} focus lines, ${c.notes} notes, ${c.numbers} numbers)${confirmed ? `  ${CONFIRMED(why)}` : ''}`;
+    return `  row ${row.rowNumber}  sheet "${row.name}"  athlete ${whoIs(athlete, household)}  ${KIND[kind]}  (${c.ratings} ratings, ${c.focus} focus lines, ${c.notes} notes, ${c.numbers} numbers)${confirmed ? `  ${CONFIRMED(why)}` : ''}`;
   };
   out.push(plan.accepted.length ? 'Would write:' : 'Nothing to write.');
   out.push(...plan.accepted.map(line));
@@ -341,7 +352,7 @@ export function formatPlan(plan, { ignored = [], unknown = [], blank = 0 } = {})
     out.push('Held for your confirmation (not written). Check each row against your sheet; copy the lines you accept, as they stand, into your confirmations file:');
     for (const h of waiting) {
       const guardian = h.household?.guardian?.name ?? 'none on record';
-      out.push(`  row ${h.row.rowNumber}  sheet "${h.row.name}"  athlete ${h.athlete.name}  guardian ${guardian}  ${h.why}`,
+      out.push(`  row ${h.row.rowNumber}  sheet "${h.row.name}"  athlete ${h.athlete.name}  guardian ${guardian}  ${WOULD[h.kind]}  ${h.why}`,
         `    ${h.words}  # row ${h.row.rowNumber}: "${h.row.name}" is ${h.athlete.name} (guardian ${guardian})`);
     }
     out.push('The Name cell does not prove the athlete is the child you mean. Each line belongs to its row as it reads now: if the row changes, run the plan again. A line accepts one row only.');
