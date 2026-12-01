@@ -10,6 +10,7 @@
  */
 
 import { prodAccessToken } from './prod-auth.mjs';
+import { withDocId } from './doc-shape.mjs';
 
 export const PROJECT_ID = 'rypacad';
 
@@ -123,7 +124,7 @@ export async function queryCollection(target, structuredQuery) {
   for (const row of rows) {
     if (!row.document) continue;
     const id = row.document.name.split('/').pop();
-    out.push({ id, ...fsDecode(row.document.fields) });
+    out.push(withDocId(id, fsDecode(row.document.fields))); // the document's own id wins over a stored field named id
   }
   return out;
 }

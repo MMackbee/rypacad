@@ -41,6 +41,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { withDocId } from './lib/doc-shape.mjs';
 import { resolveTarget, queryCollection, eqFilter, getDoc, docName, fsFields, fsDecode, commit, PROJECT_ID } from './lib/firestore-rest.mjs';
 import {
   REPORT_ID, resolveFamily, usersForEmail, stopBeforeWrite, writtenLine, parseCsv, decodeUtf8, checkCells, checkPadded, matchHeaders, readRows, lookupReadyRows, buildPlan, formatPlan, buildReportWrites, parseImportArgs, sizeProblem, visible,
@@ -54,7 +55,7 @@ async function readWithTime(target, collectionPath, id) {
   if (res.status === 404) return { data: null, updateTime: null };
   if (!res.ok) throw new Error(`Read ${collectionPath}/${id} failed (${res.status})`);
   const body = await res.json();
-  return { data: { id, ...fsDecode(body.fields || {}) }, updateTime: body.updateTime };
+  return { data: withDocId(id, fsDecode(body.fields || {})), updateTime: body.updateTime };
 }
 
 export async function main(argv = process.argv.slice(2)) {
