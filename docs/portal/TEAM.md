@@ -3837,13 +3837,22 @@ cannot be released; with no usable text at all they see marked stand-in text.
   of 0 is refused (above 0, up to 9999). Refusals are listed with their row
   number; an identical row is "unchanged"; a differing row against a released
   report is refused (pull it back first); `--yes` writes hidden reports only.
-  The file is read strictly and refused whole, naming the row, when a quoted
-  cell is never closed, a quote sits inside a cell that did not start with one,
-  text follows a closing quote, or a row has a different number of cells from
-  the header row; a file of more than 2,000 data rows or 5 MB is refused before
-  its rows are read. A control character in any cell of a ready row refuses
-  that row, and the plan prints names, headings and emails with control
-  characters shown as text.
+  The sheet is exported as CSV in UTF-8 (Excel: "CSV UTF-8"; Google Sheets:
+  Download as CSV); a file that is not valid UTF-8 is refused before any row is
+  read. The file is read strictly and refused whole, naming the row, when a
+  quoted cell is never closed, a quote sits inside a cell that did not start
+  with one, text follows a closing quote, a row has more cells than the header
+  row, or a cell holds a line break followed by a line with as many commas as
+  half the header's cells ("a cell appears to contain another row"); a file of
+  more than 2,000 data rows or 5 MB is refused before its rows are read. A row
+  with fewer cells than the header row is read as if its missing trailing cells
+  were empty; Ready is the last column, so such a row is not ready and is counted
+  among the rows not ready. The plan prints "Data rows read: N. Check this
+  against the number of rows in your sheet." on its first line. Refused for the
+  row: a control character, a line or paragraph separator, a direction mark or a
+  replacement character (U+FFFD) in any cell of a ready row, and an email address
+  in a focus line, a note or the writer's name. The plan prints names, headings
+  and emails with control characters shown as text.
   Sample: `scripts/fixtures/intake-reports-sample.csv` (made-up athletes).
 
 ### The email
