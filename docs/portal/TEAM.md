@@ -3801,7 +3801,19 @@ timestamp equal to the stored `importedAt`, so the owner releases the import he
 was shown and not a later one) or pull back (`releasedRev` back to null). A
 report imported again after the owner opened it is refused on release: the page
 says so, shows the new content, and the owner releases again; Release all lists
-such a report as changed and starts no second attempt on it. A family reads with a
+such a report as changed and starts no second attempt on it. The device the owner
+reads on keeps what he read: when the owner's own account opens a report page, the
+browser's local storage records that report's `importedAt` for that account (key
+`rypReportReads`, a map keyed by the uid of `[athleteId, importedAt]` pairs, ids and
+times only, the last 300; no other role records anything; it is not cleared on sign-out,
+which lives in `PortalRoutes.js`). Release all leaves out a ready report whose
+current `importedAt` is not the one recorded, lists it as "<Name>: imported again since
+you read it" and leaves it hidden until he opens it again; a report never opened on
+that device is released as before, and the confirm says how many of the reports it
+will release were not opened there and when the newest was imported. A hidden report's
+roster line ends with its import time; a report whose `importedAt` is missing or not a
+time is never ready, and the roster line and the page's reasons say "No import time: run the
+import again". A family reads with a
 query filtered to `status == 'released'`; there is no collection-group rule.
 Rules: the `seasonReports` block under `athletes`; probe:
 `scripts/rules-probes/season-reports.mjs`.
@@ -3830,7 +3842,7 @@ cannot be released; with no usable text at all they see marked stand-in text.
   report see the new wording at once). `--approve [--prod] [--yes]` approves the
   stored text. Sample: `scripts/fixtures/report-text-sample.json`.
 - `scripts/import-intake-reports.mjs --file <csv> [--prod] [--allow-test-family] [--yes]`
-  [--confirm <athleteId>]... reads the sheet's CSV export; a child is found by the
+  [--confirm <athleteId>:<code>]... reads the sheet's CSV export; a child is found by the
   parent's sign-in email and the first word of the `Name` cell. Only an account
   that speaks for the household is used to find the family: a `users` document
   with role `parent` and a household, or an adult who signed up for themselves
@@ -3845,26 +3857,37 @@ cannot be released; with no usable text at all they see marked stand-in text.
   refuse for its name, the `Name` cell as typed and the athlete's whole name as the
   portal has it, with the family's name. The `Name` cell is graded by one function
   (`nameGrade`, `scripts/lib/intake-match.mjs`). Both names are first made comparable:
-  Unicode-normalised (NFKC), split on spaces, each word stripped of surrounding
-  punctuation, empty words dropped, compared without regard to case. Verified: the two
+  Unicode-normalised (NFKC), curly and other apostrophe-like marks read as a straight
+  apostrophe and dash-like marks as a hyphen, split on spaces, each word stripped of
+  surrounding punctuation, empty words dropped, and case folded so that words a person
+  would call the same word agree ("Straße" and "STRASSE"); a hyphenated surname is still
+  not the same name as the same two words with a space. Verified: the two
   are then the same list of words, two or more of them, and the last has two or more
   letters; nothing else is verified, and it is written as before. Refused: both names
   have a real surname and the surnames differ (a real surname is the last word once
   a generational suffix such as Jr, Sr, II, III, IV, 2nd, 3rd or 4th is set aside,
-  when it has two or more letters and is not the first word). Held: every other case
+  when it has two or more letters and is not the first word), or one side gives only
+  an initial for the surname and it is not the first letter of the other side's surname
+  (or initial): an initial that disagrees is refused, like a whole surname that
+  disagrees, and one that agrees stays held. Held: every other case
   in which the first name found exactly one athlete: a one-word cell, an initial on
   either side, a suffix where a surname should be, the same surname with other words
   different (a middle name or a suffix on one side only), a record with no surname;
   the reason shown says what differs. A held row is not written, with or without
   `--yes`; the plan
   lists it under "Held for your confirmation" with the athlete's full name, the
-  family's name, why it is held and the athlete's id, and prints the words to add
-  (`--confirm <athleteId>`, any number of times), to be checked against the sheet
-  first. A held row is written only when its athlete's id was confirmed, and is then
-  marked "confirmed by you" in the plan and the run's output. A confirmation never
-  lifts a refusal and never changes which athlete a row resolves to; one that matches
-  no held row of the file is listed as not used and stops a `--yes` run before anything
-  is written. The totals count held rows apart from refusals. One warning remains, so
+  family's name, why it is held and the athlete's id, and prints under that row the
+  exact words for it (`--confirm <athleteId>:<code>`), to be checked against the sheet
+  first. The code is eight characters, worked out in the pure lib (`confirmCode`,
+  `scripts/lib/intake-match.mjs`) from the athlete's id, the row's `Name` cell as typed
+  and the row's email, so it changes whenever any of them changes: a confirmation is for
+  one row as it reads now. There is one line per held row and no combined "accept all"
+  line. A held row is written only when its own words were given, and is then marked
+  "confirmed by you" with the reason it was held, the `Name` cell as typed and the
+  athlete's whole name and family, in the plan and in the run's output. A confirmation
+  with no code, a wrong code, for a row that changed, or for a row that is not held
+  never lifts a refusal and never changes which athlete a row resolves to; it is listed
+  as not used and stops a `--yes` run before anything is written. The totals count held rows apart from refusals. One warning remains, so
   nothing passes silently: another athlete's first name in the row's text. Every ready row with an email and a first name is looked up, so two rows for one
   athlete are both refused even when one has another problem too. A power score
   of 0 is refused (above 0, up to 9999). Refusals are listed with their row
@@ -3930,6 +3953,13 @@ comes after that look.
 - `releasedRev`: the rules' release and pull-back checks, the release calls in
   `hooks/seasonReport.js` (and the revision the page and Release all pass), and
   the import's `reportDocument` (writes it null).
+- The device record of what the owner read: `readRecord` and `recordRead` in
+  `hooks/seasonReport.js`, `noteRead`, `cleanReads` and `READ_CAP` in
+  `data/seasonReport.js`, the page that records it (`screens/SeasonReport.js`) and
+  the roster that reads it for Release all (`screens/AdminAthletes.js`).
+- The `--confirm` words: `confirmCode` and `confirmWords` in
+  `scripts/lib/intake-match.mjs`, the plan's lines and the run's output in
+  `scripts/lib/intake-report.mjs`.
 - The limits block in `scripts/lib/intake-report.mjs` (scale, caps, number
   ranges, text limits), the sheet's headings in the same file, and the page
   that lays them out.
