@@ -14,9 +14,10 @@ const pill = (tone) => ({
  * Each sits behind an inline confirm; a report that cannot be released shows
  * its reasons in place of the button. `showTextReason` false leaves "the text is not approved" out of the reasons (the
  * page already says so once, at the top): with nothing else wrong, this draws nothing. Opening the confirm moves keyboard
- * focus to Cancel, and the question is an alert so it is announced.
+ * focus to Cancel, and the question is an alert so it is announced; `onAsk` (optional) is called when it opens, so a page can clear
+ * the last result line.
  */
-export default function ReleaseControls({ report, marks, textApproved, onRelease, onPullBack, showTextReason = true }) {
+export default function ReleaseControls({ report, marks, textApproved, onRelease, onPullBack, onAsk, showTextReason = true }) {
   const [confirming, setConfirming] = useState(false);
   const cancelRef = useRef(null);
   useEffect(() => { if (confirming && cancelRef.current) cancelRef.current.focus(); }, [confirming]);
@@ -58,7 +59,7 @@ export default function ReleaseControls({ report, marks, textApproved, onRelease
           </div>
         </div>
       ) : (
-        <Button variant={released ? 'outline' : 'primary'} height={TOUCH_MIN} onClick={() => setConfirming(true)}>{action.label}</Button>
+        <Button variant={released ? 'outline' : 'primary'} height={TOUCH_MIN} onClick={() => { setConfirming(true); if (onAsk) onAsk(); }}>{action.label}</Button>
       )}
       {problem ? <div role="alert"><Body size={14} tone={color.error}>{problem}</Body></div> : null}
     </div>

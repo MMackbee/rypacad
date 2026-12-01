@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { color, font, radius, tint } from '../tokens';
+import { color, font, tint } from '../tokens';
 import PhoneFrame from '../components/PhoneFrame';
 import { AreaCard, NumberTile, Paragraphs, Section, SummaryList } from '../components/report/ReportParts';
 import ReleaseControls from '../components/report/ReleaseControls';
@@ -30,6 +30,7 @@ export default function SeasonReport({ bare = false, athleteId, reportId = REPOR
   const [notice, setNotice] = useState(null);
   const onRelease = async () => { setNotice(null); await releaseReport(athleteId, reportId); setNotice(CONTROL.released); };
   const onPullBack = async () => { setNotice(null); await pullBackReport(athleteId, reportId); setNotice(CONTROL.pulledBack); };
+  const onAsk = () => setNotice(null); // opening the next question clears the last result line
   const header = (
     <div style={{ padding: '8px 22px 14px' }}>
       <BackLink onClick={onBack}>‹ Back</BackLink>
@@ -38,7 +39,7 @@ export default function SeasonReport({ bare = false, athleteId, reportId = REPOR
   let content = null;
   if (!data && error) content = <ErrorNotice onRetry={() => bump(REPORT_KEY)}>{LOAD_ERROR}</ErrorNotice>;
   else if (!data && loading) content = <Body size={16}>Loading…</Body>;
-  else if (data) content = <ReportBody data={data} notice={notice} onRelease={onRelease} onPullBack={onPullBack} />;
+  else if (data) content = <ReportBody data={data} notice={notice} onRelease={onRelease} onPullBack={onPullBack} onAsk={onAsk} />;
   return (
     <PhoneFrame bare={bare} header={header}>
       <div style={col}>{content}</div>
@@ -46,10 +47,11 @@ export default function SeasonReport({ bare = false, athleteId, reportId = REPOR
   );
 }
 
-const stateLine = {
-  position: 'sticky', top: 0, zIndex: 1, background: color.surface, borderRadius: radius.card, padding: '10px 14px',
+// A label, not a box: an opaque black base with the tint laid over it (an inset shadow, so the page's text never shows through while it is pinned) and a rule on the leading edge.
+const stateLine = (tone, rule) => ({
+  position: 'sticky', top: 0, zIndex: 1, backgroundColor: color.bg, boxShadow: `inset 0 0 0 100vmax ${tone}`, borderLeft: `4px solid ${rule}`, borderRadius: 0, padding: '10px 14px',
   fontFamily: font.body, fontSize: 16, fontWeight: 600, lineHeight: 1.4, color: color.text, overflowWrap: 'anywhere',
-};
+});
 
 /** The result of a release or pull back: a status line that takes keyboard focus when it appears. */
 function ResultLine({ children }) {
@@ -68,7 +70,7 @@ function Unavailable({ children }) {
   );
 }
 
-function ReportBody({ data, notice, onRelease, onPullBack }) {
+function ReportBody({ data, notice, onRelease, onPullBack, onAsk }) {
   const { report, staff, viewer, marks } = data;
   const approved = textUsable(data.text);
   // A family never reads a report that is not released, and never stand-in text.
@@ -88,7 +90,7 @@ function ReportBody({ data, notice, onRelease, onPullBack }) {
     <>
       {staff ? (
         // 16 px and sticky: at any scroll position the owner can tell whether a family can see this report.
-        <div data-report-state="" style={{ ...stateLine, border: `1px solid ${report.status === STATUS.released ? color.primary : tint.yellowBorder}` }}>{staffLine(report)}</div>
+        <div data-report-state="" style={report.status === STATUS.released ? stateLine(tint.green, color.primary) : stateLine(tint.yellow, color.secondary)}>{staffLine(report)}</div>
       ) : null}
       {staff && (!approved || owner || notice) ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -101,6 +103,7 @@ function ReportBody({ data, notice, onRelease, onPullBack }) {
               showTextReason={false}
               onRelease={onRelease}
               onPullBack={onPullBack}
+              onAsk={onAsk}
             />
           ) : null}
           {notice ? <ResultLine>{notice}</ResultLine> : null}

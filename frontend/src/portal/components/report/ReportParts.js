@@ -89,7 +89,7 @@ export function SummaryList({ rows }) {
       {rows.map((r) => (
         <li key={r.key} style={{ borderTop: `1px solid ${color.rule}`, paddingTop: 10, minWidth: 0 }}>
           <div style={{ font: `600 16px ${font.body}`, color: color.text, overflowWrap: 'anywhere' }}>{r.title}</div>
-          <div style={{ ...body, fontWeight: 600, color: color.text }}>{r.rating}</div>
+          <div style={{ ...body, fontWeight: 400, color: color.primary }}>{r.rating}</div>
           {r.focus ? <div style={{ ...body, whiteSpace: 'pre-line' }}><strong>{SUMMARY_FOCUS}</strong> {r.focus}</div> : null}
         </li>
       ))}

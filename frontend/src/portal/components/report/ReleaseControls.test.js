@@ -100,3 +100,17 @@ test('round 4, findings 11 and 14: the confirm moves focus to Cancel and its que
     await r.unmount();
   }
 });
+
+test('round 5, fix 10: opening the Release or Pull back question tells the page, so it can clear the last result line', async () => {
+  const onAsk = jest.fn();
+  const r = await mount({ report: HIDDEN, onAsk });
+  expect(onAsk).not.toHaveBeenCalled();
+  await r.click('Release to the family');
+  expect(onAsk).toHaveBeenCalledTimes(1);
+  await r.click('Cancel');
+  await r.unmount();
+  const p = await mount({ report: RELEASED, onAsk });
+  await p.click('Pull back');
+  expect(onAsk).toHaveBeenCalledTimes(2);
+  await p.unmount();
+});

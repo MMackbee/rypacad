@@ -17,6 +17,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import SeasonReport from './SeasonReport';
+import { color } from '../tokens';
 
 // Built at run time: the lint rule against script URLs is about code, not a fixture.
 const SCRIPT_URL = ['java', 'script:alert(1)'].join('');
@@ -228,7 +229,7 @@ test('round 4, finding 1: for staff the state line is 16 px and sticky under the
     expect(line.style.position).toBe('sticky');
     expect(line.style.top).toBe('0px');
     expect(line.style.fontSize).toBe('16px');
-    expect(line.style.background).toBeTruthy();
+    expect(line.style.backgroundColor).toBeTruthy();
     expect(line.hasAttribute('data-report-state')).toBe(true);
     await r.unmount();
   }
@@ -332,4 +333,43 @@ test('round 5, fix 2: a family never sees the unapproved text, nor the staff lin
   expect(none.text().replace(/^9:41/, '')).toBe('‹ BackIntake reportThis report is being prepared. Please check back soon.');
   expect(none.text()).not.toContain('not approved');
   await none.unmount();
+});
+
+test('round 5, fix 9: the staff state line is a label, not a box: a tinted opaque fill with a rule on its leading edge, no full border, no rounded corners, 16 px, still pinned', async () => {
+  for (const [over, rule] of [[{ ...OWNER, report: HIDDEN_REPORT, marks: { parallax: true, fitness: true } }, color.secondary], [{ ...OWNER }, color.primary]]) {
+    mockState.value = view(over);
+    const r = await mount();
+    const line = r.container.querySelector('[data-report-state]');
+    expect(line.style.borderLeft).toBe(`4px solid ${rule}`);
+    for (const side of ['Top', 'Right', 'Bottom']) expect(line.style[`border${side}`]).toBe('');
+    expect(line.style.border).toBe('');
+    expect(parseInt(line.style.borderRadius, 10)).toBe(0);
+    expect(line.style.position).toBe('sticky');
+    expect(line.style.fontSize).toBe('16px');
+    expect(line.style.backgroundColor).toBe('rgb(0, 0, 0)'); // opaque under the tint: page text never shows through while pinned
+    expect(line.style.boxShadow).toContain('inset'); // the tint over the black
+    await r.unmount();
+  }
+});
+
+test('round 5, fix 10: opening Pull back clears "Released."; opening Release clears "Pulled back."', async () => {
+  const marks = { parallax: true, fitness: true };
+  mockState.value = view({ ...OWNER, report: HIDDEN_REPORT, marks });
+  const a = await mount();
+  await click(a.container, 'Release to the family');
+  await click(a.container, 'Yes');
+  expect([...a.container.querySelectorAll('[role="status"]')].map((n) => n.textContent)).toContain('Released.');
+  await click(a.container, 'Release to the family'); // the next question opens
+  expect(a.text()).not.toContain('Released.');
+  expect(a.text()).toContain('Release this report? The family is emailed.');
+  await a.unmount();
+  mockState.value = view({ ...OWNER, marks });
+  const b = await mount();
+  await click(b.container, 'Pull back');
+  await click(b.container, 'Yes');
+  expect(b.text()).toContain('Pulled back.');
+  await click(b.container, 'Pull back');
+  expect(b.text()).not.toContain('Pulled back.');
+  expect(b.text()).toContain('Pull this report back?');
+  await b.unmount();
 });

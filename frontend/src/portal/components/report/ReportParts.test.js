@@ -5,6 +5,7 @@
  */
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { color } from '../../tokens';
 import { AreaCard, NumberTile, Paragraphs, RatingMark, Section, SummaryList } from './ReportParts';
 
 // Built at run time: the lint rule against script URLs is about code, not a fixture.
@@ -88,12 +89,12 @@ test('AreaCard: no link for a script or http address, or a link without a label;
 test('SummaryList and NumberTile: a row per area with its focus only when there is one; a number with its unit', async () => {
   const r = await mount(<SummaryList rows={[{ key: 'a1', title: 'T1', rating: '4 of 5', focus: 'Sample focus' }, { key: 'a2', title: 'T2', rating: 'Not rated', focus: null }]} />);
   const items = [...r.container.querySelectorAll('li')];
-  // Finding 5 (round 4): the focus line begins with its label, and the rating is in the stronger weight.
+  // Finding 5 (round 4): the focus line begins with its label. Round 5, fix 8: the rating is the normal weight in the accent (its own test below).
   expect(items.map((li) => li.textContent)).toEqual(['T14 of 5Focus: Sample focus', 'T2Not rated']);
   const rating = items[0].querySelectorAll('div')[1];
   expect(rating.textContent).toBe('4 of 5');
-  expect(rating.style.fontWeight).toBe('600');
-  expect(rating.style.color).toBe(items[0].querySelectorAll('div')[0].style.color);
+  expect(rating.style.fontWeight).toBe('400');
+  expect(rating.style.color).not.toBe(items[0].querySelectorAll('div')[0].style.color);
   await r.unmount();
   // Finding 4 (round 4): the value sits above its label, so two values line up whatever the labels wrap to.
   const n = await mount(<NumberTile label="Predicted clubhead speed" value="91.5" unit="mph" />);
@@ -103,4 +104,18 @@ test('SummaryList and NumberTile: a row per area with its focus only when there 
   const bare = await mount(<NumberTile label="Power score" value="412" />);
   expect(bare.text()).toBe('412Power score');
   await bare.unmount();
+});
+
+test('round 5, fix 8: in the summary the area title keeps the stronger weight; the rating is the normal weight in the accent the steps use, 4.5:1 or better on the page', async () => {
+  const r = await mount(<SummaryList rows={[{ key: 'a1', title: 'T1', rating: '4 of 5', focus: null }]} />);
+  const [title, rating] = r.container.querySelectorAll('li div');
+  expect(title.style.fontWeight).toBe('600');
+  expect(rating.style.fontWeight).toBe('400');
+  expect(rating.style.color).toBe('rgb(0, 175, 81)'); // color.primary, the steps' green
+  expect(rating.style.color).not.toBe(title.style.color);
+  await r.unmount();
+  // The rating sits on the page background: contrast of the two tokens (WCAG relative luminance).
+  const lum = (hex) => { const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+  const ratio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+  expect(ratio(color.primary, color.bg)).toBeGreaterThanOrEqual(4.5);
 });
