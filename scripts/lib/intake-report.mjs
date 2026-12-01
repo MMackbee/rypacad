@@ -1,0 +1,401 @@
+/**
+ * Pure logic for the two intake-report scripts (hq card 42, 2026-11-30):
+ * scripts/import-intake-reports.mjs (the sheet's CSV into hidden reports) and
+ * scripts/set-report-text.mjs (the academy's fixed text). Imports nothing that
+ * can reach a database, so scripts/test/*.test.mjs runs it with `node --test`.
+ *
+ * Pins (change one, change both): REPORT_ID and the four area keys are the
+ * portal's frontend/src/portal/data/seasonReport.js; the text limits are the
+ * ones the page lays out for; the report document's shape is the rules'
+ * seasonReports block and docs/portal/TEAM.md. This is the ONLY writer of a
+ * report's content (the rules let the owner change status only), so every limit
+ * is enforced here and a report is never written as released.
+ */
+
+export const REPORT_ID = '2026-27-intake';
+export const AREAS = ['a1', 'a2', 'a3', 'a4'];
+
+/** Every limit in one place: each is a one-line change. */
+export const LIMITS = {
+  ratingMin: 1, ratingMax: 5, // whole numbers only
+  focusMax: 120, noteMax: 600, writerMax: 40,
+  speedMin: 20, speedMax: 200, // mph
+  powerMin: 0, powerMax: 9999,
+};
+
+/** The text document's limits (reportTexts/{reportId}). */
+export const TEXT_LIMITS = { title: 80, intro: 1500, areaTitle: 60, areaBody: 2000, linkLabel: 80, scale: 800, numbers: 800, closing: 2000 };
+
+const AREA_NAMES = ['Scientist', 'Engineer', 'Warrior', 'Artist'];
+
+/**
+ * Every column: the field it fills, the heading it expects and accepted
+ * alternates (matched without regard to case, surrounding or doubled spaces).
+ * The headings are the sheet's own header row (the lead, 2026-11-30); the last
+ * thirteen are not yet confirmed against the sheet, so nothing is guessed.
+ * `required` false: the column may be absent.
+ */
+export const COLUMNS = [
+  { key: 'name', heading: 'Name', alternates: [], required: true },
+  { key: 'email', heading: 'Parent Sign-in Email', alternates: [], required: true },
+  { key: 'ready', heading: 'Ready', alternates: [], required: true },
+  ...AREA_NAMES.map((n, i) => ({ key: `rating.a${i + 1}`, heading: `${n} (1-5)`, alternates: [], required: true })),
+  ...AREA_NAMES.map((n, i) => ({ key: `focus.a${i + 1}`, heading: `${n} Focus`, alternates: [], required: true })),
+  { key: 'notes.enjoyed', heading: 'What We Enjoyed', alternates: [], required: true },
+  { key: 'notes.swing', heading: 'Parallax & Swing Comment', alternates: [], required: true },
+  { key: 'notes.coach', heading: 'Coach Notes', alternates: [], required: true },
+  { key: 'predictedSpeed', heading: 'Predicted CHS (mph)', alternates: [], required: true },
+  { key: 'powerScore', heading: 'Power Score', alternates: [], required: true },
+  { key: 'writtenBy', heading: 'Written by', alternates: [], required: false },
+];
+
+/** The test-result columns of the sheet: not imported and not stored. */
+export const IGNORED_HEADINGS = ['Top Right (kg)', 'Top Left (kg)', 'Avg Top Grip (kg)', 'Vertical Jump (in)', 'MB Chest Pass (ft)', 'MB Overhead Pass (ft)'];
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const READY_WORDS = new Set(['yes', 'y', 'true', 'x']);
+// Control characters. A note may hold line breaks and tabs; a focus line and a name may not.
+const CTRL_ANY = /[\u0000-\u001F\u007F]/u;
+const CTRL_NOTE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/u;
+
+export const normHeading = (s) => String(s ?? '').replace(/[\s ]+/g, ' ').trim().toLowerCase();
+const len = (s) => [...s].length;
+
+/** Parses CSV text (BOM, CRLF or LF, quoted fields with commas, quotes and line breaks) into records of cells. */
+export function parseCsv(input) {
+  const text = String(input).replace(/^﻿/, '');
+  const rows = [];
+  let row = [];
+  let cell = '';
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else quoted = false; } else cell += c;
+    } else if (c === '"' && cell === '') quoted = true;
+    else if (c === ',') { row.push(cell); cell = ''; } else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++;
+      row.push(cell); cell = ''; rows.push(row); row = [];
+    } else cell += c;
+  }
+  if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+  return rows;
+}
+
+/** Matches the header row to COLUMNS. @return {{error?: string, index?: object, ignored: string[], unknown: string[]}} */
+export function matchHeaders(header) {
+  const wanted = new Map();
+  for (const c of COLUMNS) for (const h of [c.heading, ...c.alternates]) wanted.set(normHeading(h), c);
+  const ignoredSet = new Set(IGNORED_HEADINGS.map(normHeading));
+  const index = {};
+  const ignored = [];
+  const unknown = [];
+  const problems = [];
+  header.forEach((raw, i) => {
+    const h = normHeading(raw);
+    if (!h) return;
+    const col = wanted.get(h);
+    if (col) {
+      if (col.key in index) problems.push(`The heading "${col.heading}" appears twice.`);
+      else index[col.key] = i;
+    } else if (ignoredSet.has(h)) ignored.push(String(raw).trim());
+    else unknown.push(String(raw).trim());
+  });
+  for (const c of COLUMNS) if (c.required && !(c.key in index)) problems.push(`The sheet has no "${c.heading}" column.`);
+  return problems.length ? { error: problems.join('\n'), ignored, unknown } : { index, ignored, unknown };
+}
+
+const isBlank = (cells) => cells.every((c) => String(c).trim() === '');
+export const firstNameOf = (name) => String(name ?? '').trim().split(/\s+/)[0] ?? '';
+
+function parseRating(raw, label, errors) {
+  const s = raw.trim();
+  if (s === '') return null;
+  const n = /^\d+$/.test(s) ? Number(s) : NaN;
+  if (!(n >= LIMITS.ratingMin && n <= LIMITS.ratingMax)) { errors.push(`${label} is not a whole number from ${LIMITS.ratingMin} to ${LIMITS.ratingMax}`); return null; }
+  return n;
+}
+function parseText(raw, max, label, errors, { multiline }) {
+  const s = (multiline ? raw.replace(/\r\n?/g, '\n') : raw).trim();
+  if (s === '') return null;
+  if ((multiline ? CTRL_NOTE : CTRL_ANY).test(s)) errors.push(`${label} holds a control character`);
+  if (len(s) > max) errors.push(`${label} is ${len(s)} characters; the limit is ${max}`);
+  return s;
+}
+function parseNumber(raw, min, max, label, errors) {
+  const s = raw.trim();
+  if (s === '') return null;
+  const n = /^\d+(\.\d+)?$/.test(s) ? Number(s) : NaN;
+  if (!(n >= min && n <= max)) { errors.push(`${label} is not a number from ${min} to ${max} (leave the cell blank if it was not tested)`); return null; }
+  return n;
+}
+
+/** Pure: the sheet's data rows, each with its own content and its own parse problems. */
+export function readRows(records, index) {
+  const rows = [];
+  let blank = 0;
+  records.slice(1).forEach((cells, i) => {
+    if (isBlank(cells)) { blank++; return; }
+    const get = (k) => (k in index ? String(cells[index[k]] ?? '') : '');
+    const errors = [];
+    const ready = READY_WORDS.has(get('ready').trim().toLowerCase());
+    const name = get('name').replace(/\s+/g, ' ').trim();
+    const email = get('email').trim().toLowerCase();
+    const r = { rowNumber: i + 2, ready, name, firstName: firstNameOf(name), email, errors, report: null };
+    if (ready) {
+      if (!r.firstName) errors.push('the Name cell is empty');
+      if (!EMAIL_RE.test(email)) errors.push('the parent email is not an email');
+      const ratings = {}; const focus = {};
+      AREAS.forEach((a, n) => {
+        ratings[a] = parseRating(get(`rating.${a}`), `${AREA_NAMES[n]} rating`, errors);
+        focus[a] = parseText(get(`focus.${a}`), LIMITS.focusMax, `${AREA_NAMES[n]} focus`, errors, { multiline: false });
+      });
+      const notes = {
+        enjoyed: parseText(get('notes.enjoyed'), LIMITS.noteMax, 'What We Enjoyed', errors, { multiline: true }),
+        swing: parseText(get('notes.swing'), LIMITS.noteMax, 'Parallax & Swing Comment', errors, { multiline: true }),
+        coach: parseText(get('notes.coach'), LIMITS.noteMax, 'Coach Notes', errors, { multiline: true }),
+      };
+      const report = {
+        ratings, focus, notes,
+        predictedSpeed: parseNumber(get('predictedSpeed'), LIMITS.speedMin, LIMITS.speedMax, 'Predicted CHS', errors),
+        powerScore: parseNumber(get('powerScore'), LIMITS.powerMin, LIMITS.powerMax, 'Power Score', errors),
+        writtenBy: parseText(get('writtenBy'), LIMITS.writerMax, 'Written by', errors, { multiline: false }),
+      };
+      if (!errors.length && filledCount(report).total === 0) errors.push('the row has nothing written at all');
+      r.report = report;
+    }
+    rows.push(r);
+  });
+  return { rows, blank };
+}
+
+/** Pure: how much of a report is filled, for the plan line (counts only, never a value). */
+export function filledCount(report) {
+  const ratings = AREAS.filter((a) => report.ratings[a] != null).length;
+  const focus = AREAS.filter((a) => report.focus[a] != null).length;
+  const notes = ['enjoyed', 'swing', 'coach'].filter((k) => report.notes[k] != null).length;
+  const numbers = [report.predictedSpeed, report.powerScore].filter((v) => v != null).length;
+  return { ratings, focus, notes, numbers, total: ratings + focus + notes + numbers };
+}
+
+/** Pure: the content of two reports is the same (status and times are not content). */
+export function sameContent(a, b) {
+  const pick = (r) => JSON.stringify({
+    ratings: AREAS.map((k) => r.ratings?.[k] ?? null), focus: AREAS.map((k) => r.focus?.[k] ?? null),
+    notes: ['enjoyed', 'swing', 'coach'].map((k) => r.notes?.[k] ?? null),
+    predictedSpeed: r.predictedSpeed ?? null, powerScore: r.powerScore ?? null, writtenBy: r.writtenBy ?? null,
+  });
+  return pick(a) === pick(b);
+}
+
+/** Pure: the one child of `athletes` whose first name is `first` (no case, no surrounding spaces), or why not. */
+export function pickAthlete(athletes, first) {
+  const want = first.trim().toLowerCase();
+  const hits = athletes.filter((a) => firstNameOf(a.name).toLowerCase() === want);
+  if (!hits.length) return { error: `no athlete in the family is called "${first}"` };
+  if (hits.length > 1) return { error: `more than one athlete in the family is called "${first}"` };
+  return { athlete: hits[0] };
+}
+
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const textsOf = (r) => [...AREAS.map((a) => r.focus[a]), r.notes.enjoyed, r.notes.swing, r.notes.coach, r.writtenBy].filter(Boolean);
+/** Pure: other athletes' first names (from the same file) that appear as whole words in this row's text. */
+export function mentionedNames(row, otherFirstNames) {
+  const blob = textsOf(row.report).join('\n');
+  return [...new Set(otherFirstNames)].filter((n) => n && n.toLowerCase() !== row.firstName.toLowerCase()
+    && new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(n)}(?![\\p{L}\\p{N}])`, 'iu').test(blob));
+}
+
+const initialOf = (name) => { const w = String(name ?? '').trim().split(/\s+/); return w.length > 1 ? `${w[0]} ${w[w.length - 1][0]}.` : w[0]; };
+
+/**
+ * Pure: what the run would do.
+ * @param {object} p
+ * @param {object[]} p.rows from readRows
+ * @param {Map<number,{athlete?: object, household?: object, error?: string}>} p.lookups by row number
+ * @param {Map<string,?object>} p.stored the athlete's stored report (or null) by athlete id
+ */
+export function buildPlan({ rows, lookups, stored, allowTestFamily = false }) {
+  const ready = rows.filter((r) => r.ready);
+  const reasons = new Map(ready.map((r) => [r.rowNumber, [...r.errors]]));
+  const found = new Map();
+  for (const r of ready) {
+    const l = lookups.get(r.rowNumber);
+    if (!l || l.error) { if (l?.error) reasons.get(r.rowNumber).push(l.error); continue; }
+    found.set(r.rowNumber, l);
+    if ((l.household?.test === true || l.athlete.test === true) && !allowTestFamily) {
+      reasons.get(r.rowNumber).push('this is a test family (pass --allow-test-family to import it)');
+    }
+  }
+  const byAthlete = new Map();
+  for (const [n, l] of found) byAthlete.set(l.athlete.id, [...(byAthlete.get(l.athlete.id) ?? []), n]);
+  for (const [id, list] of byAthlete) {
+    if (list.length > 1) for (const n of list) reasons.get(n).push(`rows ${list.join(' and ')} are the same athlete (${id}); neither is written`);
+  }
+  const accepted = [];
+  const unchanged = [];
+  for (const r of ready) {
+    const l = found.get(r.rowNumber);
+    if (l && !reasons.get(r.rowNumber).length) {
+      const old = stored.get(l.athlete.id) ?? null;
+      if (old && sameContent(old, r.report)) { unchanged.push({ row: r, athlete: l.athlete }); continue; }
+      if (old?.status === 'released') { reasons.get(r.rowNumber).push('this athlete\'s report is already released and the sheet differs; pull it back first'); continue; }
+      accepted.push({ row: r, athlete: l.athlete, kind: old ? 'replace' : 'new' });
+    }
+  }
+  const refusals = ready.filter((r) => reasons.get(r.rowNumber).length).map((r) => ({ rowNumber: r.rowNumber, reasons: reasons.get(r.rowNumber) }));
+  const names = ready.map((r) => r.firstName);
+  const warnings = ready.filter((r) => r.report && !reasons.get(r.rowNumber).length)
+    .map((r) => ({ rowNumber: r.rowNumber, names: mentionedNames(r, names) })).filter((w) => w.names.length);
+  return { accepted, unchanged, refusals, warnings, rowsRead: rows.length, notReady: rows.length - ready.length };
+}
+
+/** Pure: the plan as text. Holds counts and names, never a rating, a note or a number. */
+export function formatPlan(plan, { ignored = [], unknown = [], blank = 0 } = {}) {
+  const out = [];
+  if (ignored.length) out.push(`Ignored (test columns, not imported): ${ignored.join(', ')}`);
+  if (unknown.length) out.push(`Ignored (not in the import): ${unknown.join(', ')}`);
+  out.push(`Rows read ${plan.rowsRead}${blank ? ` (${blank} empty rows skipped)` : ''}; not ready ${plan.notReady}.`);
+  const line = ({ row, athlete, kind }) => {
+    const c = filledCount(row.report);
+    return `  row ${row.rowNumber}  sheet "${row.firstName}"  athlete ${initialOf(athlete.name)}  ${kind === 'new' ? 'new' : kind === 'replace' ? 'replaces the unreleased report' : 'unchanged'}  (${c.ratings} ratings, ${c.focus} focus lines, ${c.notes} notes, ${c.numbers} numbers)`;
+  };
+  out.push(plan.accepted.length ? 'Would write:' : 'Nothing to write.');
+  out.push(...plan.accepted.map(line));
+  if (plan.unchanged.length) { out.push('Unchanged (already stored, not written):'); out.push(...plan.unchanged.map((u) => line({ ...u, kind: 'unchanged' }))); }
+  if (plan.refusals.length) { out.push('Refused:'); out.push(...plan.refusals.map((f) => `  row ${f.rowNumber}: ${f.reasons.join('; ')}`)); }
+  if (plan.warnings.length) { out.push('Warnings:'); out.push(...plan.warnings.map((w) => `  row ${w.rowNumber}: the text mentions ${w.names.map((n) => `"${n}"`).join(', ')}, another athlete in this file`)); }
+  out.push(`Totals: ${plan.accepted.length} to write, ${plan.unchanged.length} unchanged, ${plan.refusals.length} refused, ${plan.warnings.length} warnings, ${plan.notReady} not ready.`);
+  return out.join('\n');
+}
+
+/** Pure: the document to write. Always hidden; never released. */
+export function reportDocument(athleteId, report) {
+  return {
+    athleteId, reportId: REPORT_ID, status: 'hidden',
+    ratings: { ...report.ratings }, focus: { ...report.focus }, notes: { ...report.notes },
+    predictedSpeed: report.predictedSpeed, powerScore: report.powerScore, writtenBy: report.writtenBy,
+    releasedAt: null, releasedBy: null,
+  };
+}
+
+/** Pure: the writes of one run (one per accepted row), each under its read's update time. importedAt is the server's. */
+export function buildReportWrites(accepted, { docName, fsFields, updateTimes }) {
+  return accepted.map(({ athlete, row }) => {
+    const doc = reportDocument(athlete.id, row.report);
+    if (doc.status !== 'hidden') throw new Error('A report is never imported as anything but hidden.');
+    const updateTime = updateTimes.get(athlete.id);
+    return {
+      athleteId: athlete.id,
+      write: {
+        update: { name: docName(`athletes/${athlete.id}/seasonReports`, REPORT_ID), fields: fsFields(doc) },
+        updateTransforms: [{ fieldPath: 'importedAt', setToServerValue: 'REQUEST_TIME' }],
+        currentDocument: updateTime ? { updateTime } : { exists: false },
+      },
+    };
+  });
+}
+
+// ---- the fixed text (scripts/set-report-text.mjs) -------------------------
+
+const TEXT_KEYS = ['title', 'intro', 'areas', 'scale', 'numbers', 'closing'];
+const AREA_KEYS = ['title', 'body', 'linkLabel', 'linkUrl'];
+
+/** Pure: validates the text file's content. @return {{errors: string[], text?: object}} */
+export function validateText(obj) {
+  const errors = [];
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return { errors: ['The file must hold one JSON object.'] };
+  for (const k of Object.keys(obj)) if (!TEXT_KEYS.includes(k)) errors.push(`Unknown field "${k}" (approval is a separate step: --approve).`);
+  const str = (v, max, label, { optional = false } = {}) => {
+    if (v == null || v === '') { if (!optional) errors.push(`${label} is required.`); return null; }
+    if (typeof v !== 'string') { errors.push(`${label} must be text.`); return null; }
+    if (len(v) > max) errors.push(`${label} is ${len(v)} characters; the limit is ${max}.`);
+    if (CTRL_NOTE.test(v)) errors.push(`${label} holds a control character.`);
+    return v;
+  };
+  const text = {
+    title: str(obj.title, TEXT_LIMITS.title, 'title'), intro: str(obj.intro, TEXT_LIMITS.intro, 'intro', { optional: true }),
+    scale: str(obj.scale, TEXT_LIMITS.scale, 'scale'), numbers: str(obj.numbers, TEXT_LIMITS.numbers, 'numbers', { optional: true }),
+    closing: str(obj.closing, TEXT_LIMITS.closing, 'closing', { optional: true }), areas: [],
+  };
+  if (!Array.isArray(obj.areas) || obj.areas.length !== 4) errors.push('areas must be a list of exactly four.');
+  else {
+    obj.areas.forEach((a, i) => {
+      const at = `area ${i + 1}`;
+      if (!a || typeof a !== 'object') { errors.push(`${at} must be an object.`); return; }
+      for (const k of Object.keys(a)) if (!AREA_KEYS.includes(k)) errors.push(`${at}: unknown field "${k}".`);
+      const url = str(a.linkUrl, 2000, `${at} linkUrl`, { optional: true });
+      const label = str(a.linkLabel, TEXT_LIMITS.linkLabel, `${at} linkLabel`, { optional: true });
+      if (url && !/^https:\/\/[^\s]+$/.test(url)) errors.push(`${at} linkUrl must start with https:// and hold no spaces.`);
+      if (!!url !== !!label) errors.push(`${at}: give both linkLabel and linkUrl, or neither.`);
+      text.areas.push({ title: str(a.title, TEXT_LIMITS.areaTitle, `${at} title`), body: str(a.body, TEXT_LIMITS.areaBody, `${at} body`), linkLabel: label, linkUrl: url });
+    });
+  }
+  return errors.length ? { errors } : { errors, text };
+}
+
+/** Pure: the text as a reader sees it, block by block. */
+export function formatText(t) {
+  const out = [`TITLE\n${t.title}`];
+  if (t.intro) out.push(`OPENING\n${t.intro}`);
+  (t.areas ?? []).forEach((a, i) => out.push(`AREA ${i + 1}: ${a.title}\n${a.body}${a.linkUrl ? `\nLink: ${a.linkLabel} -> ${a.linkUrl}` : ''}`));
+  out.push(`RATING SCALE\n${t.scale}`);
+  if (t.numbers) out.push(`NOTE ON THE TWO NUMBERS\n${t.numbers}`);
+  if (t.closing) out.push(`CLOSING\n${t.closing}`);
+  return out.join('\n\n');
+}
+
+/**
+ * Pure: what set-report-text does. mode 'write' (a file) or 'approve' (no file).
+ * @return {{action: 'write'|'approve'|'refuse'|'none', approved?: boolean, message: string}}
+ */
+export function decideText({ mode, stored, replaceApproved = false }) {
+  if (mode === 'approve') {
+    if (!stored) return { action: 'refuse', message: 'No text is stored yet. Load one with --file first.' };
+    if (stored.approved === true) return { action: 'none', message: 'The stored text is already approved; nothing to do.' };
+    return { action: 'approve', approved: true, message: 'Would mark the stored text approved. From then on a report can be released and families read this wording.' };
+  }
+  if (stored?.approved === true && !replaceApproved) {
+    return { action: 'refuse', message: 'The stored text is already approved, so families with a released report see it. Nothing was written. To replace it, run again with --replace-approved.' };
+  }
+  if (stored?.approved === true) {
+    return { action: 'write', approved: true, message: 'Would replace the approved text and keep it approved: families with a released report see the new wording at once.' };
+  }
+  return { action: 'write', approved: false, message: `Would ${stored ? 'replace the unapproved' : 'store a new'} text, not approved. Check it, then run with --approve.` };
+}
+
+// ---- the command lines -----------------------------------------------------
+
+function parseFlags(argv, { values, flags }) {
+  const out = {};
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (flags.includes(a)) out[a.slice(2)] = true;
+    else if (values.includes(a)) {
+      const v = argv[++i];
+      if (v == null || v.startsWith('--')) return { error: `${a} needs a value.` };
+      if (a.slice(2) in out) return { error: `Pass ${a} only once.` };
+      out[a.slice(2)] = v;
+    } else return { error: `Unknown argument: ${a}` };
+  }
+  return { out };
+}
+
+/** Pure: import-intake-reports.mjs --file <csv> [--prod] [--allow-test-family] [--yes]. Without --yes it only prints its plan. */
+export function parseImportArgs(argv) {
+  const r = parseFlags(argv, { values: ['--file'], flags: ['--prod', '--allow-test-family', '--yes'] });
+  if (r.error) return r;
+  const { out } = r;
+  if (!out.file) return { error: 'Pass --file with the CSV export of the sheet.' };
+  return { file: out.file, prod: !!out.prod, allowTestFamily: !!out['allow-test-family'], yes: !!out.yes };
+}
+
+/** Pure: set-report-text.mjs --file <json> | --approve, [--prod] [--replace-approved] [--yes]. */
+export function parseTextArgs(argv) {
+  const r = parseFlags(argv, { values: ['--file'], flags: ['--prod', '--approve', '--replace-approved', '--yes'] });
+  if (r.error) return r;
+  const { out } = r;
+  if (!!out.file === !!out.approve) return { error: 'Pass exactly one of --file <json> or --approve.' };
+  if (out.approve && out['replace-approved']) return { error: '--replace-approved goes with --file, not --approve.' };
+  return { file: out.file ?? null, approve: !!out.approve, prod: !!out.prod, replaceApproved: !!out['replace-approved'], yes: !!out.yes };
+}

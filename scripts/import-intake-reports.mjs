@@ -1,0 +1,109 @@
+#!/usr/bin/env node
+/**
+ * Import the intake reports from the owner's sheet (hq card 42, 2026-11-30).
+ *
+ *   node scripts/import-intake-reports.mjs --file sheet.csv [--prod] [--allow-test-family] [--yes]
+ *
+ * WITHOUT --yes this only prints its plan and writes nothing (there is no
+ * --dry-run flag). --yes writes. The plan shows, for each ready row, the
+ * athlete it found, then each refusal with its reason, then warnings and
+ * totals. It prints no rating, note or number.
+ *
+ * What --yes writes: athletes/{id}/seasonReports/2026-27-intake, one commit per
+ * accepted row, status 'hidden', importedAt the server's time, each under the
+ * update time of the read it was checked against (a report that was released
+ * in the meantime fails its own commit and is listed). Never status released:
+ * the owner releases from the portal. A row identical to what is stored is
+ * counted "unchanged" and not written. A row that differs from a RELEASED
+ * report is refused (pull it back first). Running it again with a corrected
+ * row replaces that athlete's unreleased report.
+ *
+ * A child is found the way scripts/comp-membership.mjs finds one: the parent's
+ * sign-in email gives the household, the child's first name picks exactly one
+ * athlete in it. Test families are refused unless --allow-test-family.
+ * Production auth is scripts/lib/prod-auth.mjs; the emulator without --prod.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { resolveTarget, queryCollection, eqFilter, getDoc, docName, fsFields, fsDecode, commit, PROJECT_ID } from './lib/firestore-rest.mjs';
+import {
+  REPORT_ID, parseCsv, matchHeaders, readRows, pickAthlete, buildPlan, formatPlan, buildReportWrites, parseImportArgs,
+} from './lib/intake-report.mjs';
+
+const USAGE = 'Usage: node scripts/import-intake-reports.mjs --file <csv> [--prod] [--allow-test-family] [--yes]\nWithout --yes it only prints its plan and writes nothing.';
+
+/** One read of a doc and its updateTime together, so the precondition guards the values checked. */
+async function readWithTime(target, collectionPath, id) {
+  const res = await fetch(`${target.base}/projects/${PROJECT_ID}/databases/(default)/documents/${collectionPath}/${id}`, { headers: { Authorization: target.auth } });
+  if (res.status === 404) return { data: null, updateTime: null };
+  if (!res.ok) throw new Error(`Read ${collectionPath}/${id} failed (${res.status})`);
+  const body = await res.json();
+  return { data: { id, ...fsDecode(body.fields || {}) }, updateTime: body.updateTime };
+}
+
+export async function main(argv = process.argv.slice(2)) {
+  const args = parseImportArgs(argv);
+  if (args.error) { console.error(`${args.error}\n${USAGE}`); return 1; }
+  let text;
+  try { text = fs.readFileSync(args.file, 'utf8'); } catch (e) { console.error(`Cannot read ${args.file}: ${e.message}`); return 1; }
+  const records = parseCsv(text);
+  if (!records.length) { console.error('The file is empty.'); return 1; }
+  const heads = matchHeaders(records[0]);
+  if (heads.error) { console.error(`Nothing was read. The file's headings do not match:\n${heads.error}`); return 1; }
+  const { rows, blank } = readRows(records, heads.index);
+
+  const target = await resolveTarget({ prod: args.prod });
+  console.log(`Target: ${target.label}${args.yes ? '' : ' (plan only, nothing is written)'}`);
+
+  // Each ready row without a parse problem: sign-in email -> household -> the one athlete with that first name.
+  const lookups = new Map();
+  const families = new Map();
+  const familyOf = async (email) => {
+    if (families.has(email)) return families.get(email);
+    const users = await queryCollection(target, { from: [{ collectionId: 'users' }], where: eqFilter('email', email) });
+    const ids = [...new Set(users.map((u) => u.householdId).filter(Boolean))];
+    let fam;
+    if (!ids.length) fam = { error: `no portal family for ${email}` };
+    else if (ids.length > 1) fam = { error: `${email} belongs to more than one family` };
+    else {
+      const household = await getDoc(target, 'households', ids[0]);
+      if (!household) fam = { error: `the login points at family ${ids[0]}, which does not exist` };
+      else fam = { household: { id: ids[0], ...household }, athletes: await queryCollection(target, { from: [{ collectionId: 'athletes' }], where: eqFilter('householdId', ids[0]) }) };
+    }
+    families.set(email, fam);
+    return fam;
+  };
+  for (const r of rows.filter((x) => x.ready && !x.errors.length)) {
+    const fam = await familyOf(r.email);
+    if (fam.error) { lookups.set(r.rowNumber, { error: fam.error }); continue; }
+    const pick = pickAthlete(fam.athletes, r.firstName);
+    lookups.set(r.rowNumber, pick.error ? { error: pick.error } : { athlete: pick.athlete, household: fam.household });
+  }
+  // The stored report of every athlete found, read once, with its update time for the write.
+  const stored = new Map();
+  const updateTimes = new Map();
+  for (const l of lookups.values()) {
+    if (!l.athlete || stored.has(l.athlete.id)) continue;
+    const { data, updateTime } = await readWithTime(target, `athletes/${l.athlete.id}/seasonReports`, REPORT_ID);
+    stored.set(l.athlete.id, data);
+    updateTimes.set(l.athlete.id, updateTime);
+  }
+
+  const plan = buildPlan({ rows, lookups, stored, allowTestFamily: args.allowTestFamily });
+  console.log(formatPlan(plan, { ignored: heads.ignored, unknown: heads.unknown, blank }));
+  if (!args.yes) { console.log('\nNothing was written. Run again with --yes to write the rows under "Would write".'); return 0; }
+
+  let written = 0;
+  const failed = [];
+  for (const { athleteId, write } of buildReportWrites(plan.accepted, { docName, fsFields, updateTimes })) {
+    try { await commit(target, [write]); written++; } catch (e) { failed.push(`${athleteId}: ${e.message}`); }
+  }
+  console.log(`\nWritten: ${written} of ${plan.accepted.length} (hidden; the owner releases them in the portal).`);
+  if (failed.length) console.error(`Not written (changed since the read; run again):\n${failed.map((f) => `  ${f}`).join('\n')}`);
+  if (plan.refusals.length) console.log(`\nRefused rows, repeated:\n${plan.refusals.map((f) => `  row ${f.rowNumber}: ${f.reasons.join('; ')}`).join('\n')}`);
+  return failed.length ? 1 : 0;
+}
+
+const invokedDirectly = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (invokedDirectly) main().then((c) => { process.exitCode = c; }, (e) => { console.error(e.message); process.exitCode = 1; });
