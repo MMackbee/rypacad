@@ -163,9 +163,27 @@ without a redeploy.
 
 A new environment, or a pull-request environment, needs the same settings.
 Railway's docs do not say where a pull-request environment gets them; card 41
-checks that on its own pull request. Without a build command, a start command
-and a healthcheck, a deploy builds the repo root and is marked active as soon
-as it starts, so a broken site can replace a working one.
+checks that on its own pull request. A new environment also needs the
+service's variables, in particular every `REACT_APP_*` one, because the
+frontend reads them when it is built; without them the build succeeds and the
+healthcheck passes, but the site has no configuration.
+
+Where the fields are on the service's Settings page (as shown on 2026-12-01):
+
+- Build command: under Build, "Custom Build Command".
+- Start command and healthcheck path: under Deploy. The healthcheck timeout
+  may only appear once a path is set, so set the path first.
+- Overlap and draining: under Deploy, "Teardown", if that switch offers both
+  fields; otherwise use the two variables named in the table.
+- Restart policy: further down the Deploy section.
+
+The Node version is Railpack's default, as the Build section shows it
+(node@26.13.1 on 2026-12-01). Nothing in the repo or the settings pins it.
+
+Without a healthcheck, Railway marks a deploy active as soon as its container
+starts (its healthchecks guide), so a broken site can replace a working one.
+Without a build command, a deploy is expected to build the repo root instead
+of `frontend/`; that is expected, not confirmed.
 
 Staging and every pull-request environment use the production database.
 
