@@ -12,12 +12,14 @@
  * is enforced here and a report is never written as released.
  */
 
-export { decodeUtf8, parseCsv, checkCells } from './intake-csv.mjs';
+import { visible } from './intake-csv.mjs';
+
+export { decodeUtf8, parseCsv, checkCells, visible } from './intake-csv.mjs';
 export const noteColumns = (index) => ['notes.enjoyed', 'notes.swing', 'notes.coach'].map((k) => index[k]);
 /** Pure: refuses the whole file when a row the reader padded (it had fewer cells than the header) reads as ready. @param {object[]} rows from readRows */
 export function checkPadded(rows) {
   const r = rows.find((x) => x.short && x.ready);
-  if (r) throw new Error(`Row ${r.rowNumber}: has fewer cells than the header and still reads as ready. Fill in its missing cells.`);
+  if (r) throw new Error(`Row ${r.rowNumber}: has fewer cells than the header and still reads as ready. Clear whatever is in the cells after Ready in that row, or fill the row's missing cells.`);
 }
 
 export const REPORT_ID = '2026-27-intake';
@@ -72,8 +74,6 @@ export const sizeProblem = ({ bytes, records }) => {
   if (bytes > FILE_LIMITS.maxBytes) return `The file is ${(bytes / 1048576).toFixed(1)} MB; the limit is 5 MB.`;
   return rows > FILE_LIMITS.maxRows ? `The file has ${rows} data rows; the limit is 2,000 data rows.` : null;
 };
-/** Pure: text from a sheet or a record with its control characters shown as \uXXXX, for anything printed. */
-export const visible = (s) => String(s).replace(/[\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069]/gu, (c) => `\\u${c.codePointAt(0).toString(16).padStart(4, '0')}`);
 
 export const normHeading = (s) => String(s ?? '').replace(/[\s ]+/g, ' ').trim().toLowerCase();
 const len = (s) => [...s].length;

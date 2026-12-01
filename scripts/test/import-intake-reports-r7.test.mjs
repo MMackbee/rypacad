@@ -1,7 +1,7 @@
 /**
- * The intake sheet's reader (hq card 42, round 7): a line break in a cell reads the same from any file, only a note may
- * hold a line break, a note's later line never looks like the start of another row, the plan names short rows, and a
- * replacement character in a name or email keeps the row from being looked up. Made-up people only.
+ * The intake sheet's reader (hq card 42, round 7): a line break in a cell reads the same from any file (a cell that holds one
+ * refuses the file, since round 9), the plan names short rows, and a replacement character in a name or email keeps the
+ * row from being looked up. Made-up people only.
  * No test here depends on the fixture's line endings on disk: where bytes matter, the test builds them.
  */
 import { test, after } from 'node:test';
@@ -12,7 +12,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
-  parseCsv, matchHeaders, readRows, checkCells, noteColumns, lookupReadyRows, buildPlan, formatPlan, canLookUp,
+  parseCsv, matchHeaders, readRows, checkCells, lookupReadyRows, buildPlan, formatPlan, canLookUp,
 } from '../lib/intake-report.mjs';
 
 const SCRIPT = fileURLToPath(new URL('../import-intake-reports.mjs', import.meta.url));
@@ -33,7 +33,7 @@ const refusal = (text) => {
     const recs = parseCsv(text);
     const h = matchHeaders(recs[0]);
     if (h.error) return `headings: ${h.error}`;
-    checkCells(recs, noteColumns(h.index));
+    checkCells(recs);
     return null;
   } catch (e) { return e.message; }
 };
@@ -54,7 +54,7 @@ test('a line break inside a cell is one line feed whatever the file used', () =>
 });
 
 test('the sample sheet reads the same with every line ending turned to CRLF, to LF or to a lone CR (the test builds the bytes)', () => {
-  const NOTE = 'SAMPLE note, with a comma, a "quote" and\na line break';
+  const NOTE = 'SAMPLE note, with a comma and a "quote"';
   const base = parseCsv(withEol(SAMPLE_TEXT, '\n'));
   assert.equal(base[1][17], NOTE);
   assert.equal(base.length, 28);
@@ -72,10 +72,10 @@ test('a quote typed in one row and closed in the next (one family, two families)
   const sheets = [['same.csv', rawLines([ROW_A('parent@example.test'), ROW_B('Reese Madeup', 'parent@example.test')])],
     ['two.csv', rawLines([ROW_A('parent-a@example.test'), ROW_B('Sky Othername', 'parent-b@example.test')])]];
   for (const [name, text] of sheets) {
-    assert.match(refusal(text), /^Row 2: .*reads as another row/, name);
+    assert.match(refusal(text), /^a cell must be one line\. Row 2 /, name);
     const r = runScript(name, text);
     assert.equal(r.status, 1, name);
-    assert.match(r.stderr, /Nothing was read.*refused whole.*Row 2: .*reads as another row/s);
+    assert.match(r.stderr, /Nothing was read.*refused whole.*a cell must be one line\. Row 2 /s);
     assert.doesNotMatch(r.stdout, /Target:|Would write|Rows read/);
   }
 });
@@ -85,15 +85,15 @@ test('a sheet with 14 more columns, the first row\'s email blank, is refused who
   const a = rowFor(header, { Name: 'Nico Whitfield', Ready: 'yes', 'Scientist (1-5)': '1', 'Engineer (1-5)': '3', 'Warrior (1-5)': '5', 'Artist (1-5)': '2', 'What We Enjoyed': '"MADEUP A enjoyed' });
   const b = rowFor(header, { Name: 'Sky Othername', 'Parent Sign-in Email': 'parent-b@example.test', Ready: 'yes', 'What We Enjoyed': 'MADEUP B enjoyed grew 2"' });
   const text = raw(header, [a, b]);
-  assert.match(refusal(text), /^Row 2: .*reads as another row/);
-  assert.match(runScript('wide.csv', text).stderr, /refused whole.*Row 2: .*reads as another row/s);
+  assert.match(refusal(text), /^a cell must be one line\. Row 2 /);
+  assert.match(runScript('wide.csv', text).stderr, /refused whole.*a cell must be one line\. Row 2 /s);
 });
 
 test('a sheet with its notes in the left half, the first row\'s email blank, is refused whole', () => {
   const header = ['Name', 'Coach Notes', 'Parent Sign-in Email', ...HEADER.filter((h) => !['Name', 'Coach Notes', 'Parent Sign-in Email', 'Ready'].includes(h)), 'Ready'];
   const a = rowFor(header, { Name: 'Nico Whitfield', 'Coach Notes': '"MADEUP A note', Ready: 'yes' });
   const b = rowFor(header, { Name: 'Sky Othername', 'Coach Notes': 'MADEUP B note 2"', 'Parent Sign-in Email': 'parent-b@example.test', Ready: 'yes' });
-  assert.match(refusal(raw(header, [a, b])), /^Row 2: the "Coach Notes" cell has a later line with \d+ commas, which reads as another row/);
+  assert.match(refusal(raw(header, [a, b])), /^a cell must be one line\. Row 2 "Coach Notes" \(Nico Whitfield\)/);
 });
 
 test('an opening quote typed in any column of the sample layout, closed in the next row at any column, refuses the whole file', () => {
@@ -119,32 +119,20 @@ test('a line break in any cell that is not a note refuses the file, naming the r
     const cells = header.map(() => 'x'); cells[n] = 'line one\nline two';
     const text = raw(header, [header.map(() => 'x'), cells.map((c) => (c.includes('\n') ? `"${c}"` : c))]);
     const why = refusal(text);
-    assert.match(why, new RegExp(`^Row 3: .*"${(h || `Column ${n + 1}`).replace(/[()]/g, '\\$&')}"`), `column ${n}`);
-    assert.match(why, /only a note may hold more than one line/);
+    assert.match(why, new RegExp(`^a cell must be one line\\. Row 3 "${(h || `Column ${n + 1}`).replace(/[()]/g, '\\$&')}"`), `column ${n}`);
     checked++;
   });
   assert.equal(checked, header.length - 3);
-  assert.match(runScript('name-break.csv', `${HEADER.join(',')}\n"Sage\nParker",${HEADER.slice(1).map(() => '').join(',')}\n`).stderr, /Nothing was read.*refused whole.*Row 2: .*"Name"/s);
+  assert.match(runScript('name-break.csv', `${HEADER.join(',')}\n"Sage\nParker",${HEADER.slice(1).map(() => '').join(',')}\n`).stderr, /Nothing was read.*refused whole.*Row 2 "Name"/s);
 });
 
-test('a note holds line breaks: each of the three notes, with any line ending, with no commas on its later lines', () => {
+test('a note that holds line breaks refuses the file: each of the three notes, with any line ending', () => {
   for (const note of NOTES) {
-    for (const eol of ['\n', '\r\n', '\r']) assert.equal(refusal(withEol(raw(HEADER, [good('Sage Parker', 'a@example.com', { [note]: '"first\nsecond\n\nfourth"' })]), eol)), null, `${note} ${JSON.stringify(eol)}`);
+    for (const eol of ['\n', '\r\n', '\r']) {
+      const text = withEol(raw(HEADER, [good('Sage Parker', 'a@example.com', { [note]: '"first\nsecond\n\nfourth"' })]), eol);
+      assert.equal(refusal(text), `a cell must be one line. Row 2 "${note}" (Sage Parker). Remove the line breaks inside those cells and download the sheet again.`, `${note} ${JSON.stringify(eol)}`);
+    }
   }
-});
-
-test('a later line of a note is refused when it holds as many fields as the note\'s own column position, and not before', () => {
-  const items = (n) => Array.from({ length: n }, (_, i) => `item${i}`).join(',');
-  const withNote = (note, text) => raw(HEADER, [good('Sage Parker', 'a@example.com', { [note]: `"${text}"` })]);
-  // What We Enjoyed is the 18th column, Parallax & Swing Comment the 19th, Coach Notes the 20th.
-  for (const [note, position] of [['What We Enjoyed', 18], ['Parallax & Swing Comment', 19], ['Coach Notes', 20]]) {
-    assert.equal(HEADER.indexOf(note) + 1, position);
-    assert.equal(refusal(withNote(note, `Drills:\n${items(position - 1)}`)), null, `${note}: ${position - 1} fields`);
-    assert.match(refusal(withNote(note, `Drills:\n${items(position)}`)), /^Row 2: .*reads as another row/, `${note}: ${position} fields`);
-    assert.match(refusal(withNote(note, `a\nb\n${items(position)}`)), /^Row 2:/, `${note}: a later line, not the first`);
-  }
-  assert.equal(refusal(withNote('Coach Notes', `Drills this month:\n${items(12)}`)), null); // a dozen items in the owner's layout
-  assert.equal(refusal(withNote('Coach Notes', `${items(40)}\nthen rest`)), null); // the first line is not checked
 });
 
 test('the sample sheet passes the cell checks as it is', () => {

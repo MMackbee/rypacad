@@ -76,7 +76,7 @@ test('firstNameOf: the first word of the Name cell, a first name and an initial 
   assert.equal(firstNameOf(''), '');
 });
 
-test('the sample sheet: counts, the first-name-and-initial row, empty rows skipped, the line break kept', async () => {
+test('the sample sheet: counts, the first-name-and-initial row, empty rows skipped, the note kept on one line', async () => {
   const { rows } = await fixturePlan();
   const recs = sheet();
   const parsed = readRows(recs, matchHeaders(recs[0]).index);
@@ -86,7 +86,7 @@ test('the sample sheet: counts, the first-name-and-initial row, empty rows skipp
   assert.equal(sage.firstName, 'Sage');
   assert.equal(sage.report.predictedSpeed, null);
   const nico = rows[0];
-  assert.match(nico.report.notes.enjoyed, /a comma, a "quote" and\na line break/);
+  assert.equal(nico.report.notes.enjoyed, 'SAMPLE note, with a comma and a "quote"');
 });
 
 test('every refusal of B.5, by name, from the sample sheet', async () => {

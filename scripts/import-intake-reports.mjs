@@ -28,7 +28,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveTarget, queryCollection, eqFilter, getDoc, docName, fsFields, fsDecode, commit, PROJECT_ID } from './lib/firestore-rest.mjs';
 import {
-  REPORT_ID, parseCsv, decodeUtf8, checkCells, checkPadded, noteColumns, matchHeaders, readRows, lookupReadyRows, buildPlan, formatPlan, buildReportWrites, parseImportArgs, sizeProblem, visible,
+  REPORT_ID, parseCsv, decodeUtf8, checkCells, checkPadded, matchHeaders, readRows, lookupReadyRows, buildPlan, formatPlan, buildReportWrites, parseImportArgs, sizeProblem, visible,
 } from './lib/intake-report.mjs';
 
 const USAGE = 'Usage: node scripts/import-intake-reports.mjs --file <csv> [--prod] [--allow-test-family] [--yes]\nWithout --yes it only prints its plan and writes nothing.';
@@ -55,13 +55,13 @@ export async function main(argv = process.argv.slice(2)) {
     text = decoded.text;
   } catch (e) { console.error(`Cannot read ${args.file}: ${e.message}`); return 1; }
   let records;
-  try { records = parseCsv(text); } catch (e) { console.error(`Nothing was read. The file is refused whole: ${e.message}`); return 1; }
+  try { records = parseCsv(text); } catch (e) { console.error(`Nothing was read. The file is refused whole: ${visible(e.message)}`); return 1; }
   if (!records.length) { console.error('The file is empty.'); return 1; }
   const tooMany = sizeProblem({ records });
   if (tooMany) { console.error(`Nothing was read. ${tooMany}`); return 1; }
   const heads = matchHeaders(records[0]);
   if (heads.error) { console.error(`Nothing was read. The file's headings do not match:\n${heads.error}`); return 1; }
-  try { checkCells(records, noteColumns(heads.index)); } catch (e) { console.error(`Nothing was read. The file is refused whole: ${visible(e.message)}`); return 1; }
+  try { checkCells(records); } catch (e) { console.error(`Nothing was read. The file is refused whole: ${visible(e.message)}`); return 1; }
   const { rows, blank } = readRows(records, heads.index);
   try { checkPadded(rows); } catch (e) { console.error(`Nothing was read. The file is refused whole: ${visible(e.message)}`); return 1; }
 

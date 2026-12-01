@@ -1,7 +1,6 @@
 /**
  * The intake sheet's reader (hq card 42, round 8): Ready is the sheet's last column, so a row the reader padded is never
- * ready; a note's later line is checked against the note's own column and the refusal says the cause and the cure; the
- * byte-order mark is written as an escape. Made-up people only.
+ * ready; the byte-order mark is written as an escape. Made-up people only.
  */
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,7 +10,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
-  parseCsv, matchHeaders, readRows, checkCells, noteColumns, checkPadded, canLookUp,
+  parseCsv, matchHeaders, readRows, checkCells, checkPadded, canLookUp,
 } from '../lib/intake-report.mjs';
 
 const SCRIPT = fileURLToPath(new URL('../import-intake-reports.mjs', import.meta.url));
@@ -32,7 +31,7 @@ const refusal = (text) => {
     const recs = parseCsv(text);
     const h = matchHeaders(recs[0]);
     if (h.error) return `headings: ${h.error}`;
-    checkCells(recs, noteColumns(h.index));
+    checkCells(recs);
     checkPadded(readRows(recs, h.index).rows);
     return null;
   } catch (e) { return e.message; }
@@ -75,7 +74,7 @@ test('a header whose last non-empty cell is not Ready is refused before any row 
   assert.equal(refusal(raw([...HEADER, '', ' '], [])), null); // empty heading cells after Ready are not a column
 });
 
-test('the review\'s sheet with Ready moved to the end is refused (the later-line rule, the padded-row rule or the row width) or has no ready row, never written', () => {
+test('the review\'s sheet with Ready moved to the end is refused (a cell with a line break, the padded-row rule or the row width) or has no ready row, never written', () => {
   const header = [...REVIEW_HEADER.filter((h) => h !== 'Ready'), 'Ready'];
   const move = (cells) => header.map((h) => cells[REVIEW_HEADER.indexOf(h)] ?? '');
   const [a, b] = reviewRows();
@@ -83,7 +82,7 @@ test('the review\'s sheet with Ready moved to the end is refused (the later-line
     const closing = move(b).slice(0, length);
     const text = raw(header, [move(a), closing]);
     assert.deepEqual(writable(text), [], `${length}`);
-    if (refusal(text) !== null) assert.match(refusal(text), /reads as another row|fewer cells|has \d+ cells; the header row has/, `${length}`);
+    if (refusal(text) !== null) assert.match(refusal(text), /a cell must be one line|fewer cells|has \d+ cells; the header row has/, `${length}`);
     else assert.equal(readRows(parseCsv(text), matchHeaders(parseCsv(text)[0]).index).rows.every((r) => !r.ready), true, `${length}: nothing in the file is ready`);
   }
 });
@@ -145,14 +144,4 @@ test('no test file of this card names a weakness in its titles or comments', () 
   const files = fs.readdirSync(dir).filter((f) => /^import-intake-reports.*\.test\.mjs$/.test(f));
   assert.ok(files.length >= 4);
   for (const f of files) assert.doesNotMatch(fs.readFileSync(path.join(dir, f), 'utf8'), word, f);
-});
-
-// ---- fix 4: the later-line refusal says the cause and the cure ---------------------------------------------------
-
-test('a note whose later line has many commas is refused with the cause and the cure', () => {
-  const items = Array.from({ length: 20 }, (_, i) => `item${i}`).join(',');
-  const row = rowFor(HEADER, { Name: 'Sage Parker', 'Parent Sign-in Email': 'a@example.com', Ready: 'yes', 'Coach Notes': `"Drills:\n${items}"` });
-  assert.equal(refusal(raw(HEADER, [row])), 'Row 2: the "Coach Notes" cell has a later line with 19 commas, which reads as another row. Join the lines, or use fewer commas on that line.');
-  const r = runScript('commas.csv', raw(HEADER, [row]));
-  assert.match(r.stderr, /Row 2: the "Coach Notes" cell has a later line with 19 commas, which reads as another row\. Join the lines, or use fewer commas on that line\./);
 });
