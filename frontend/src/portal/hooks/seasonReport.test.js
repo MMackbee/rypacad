@@ -4,7 +4,7 @@
  * mode makes no call. firebase/firestore and live.js are mocked.
  */
 const mockCalls = [];
-const mockDocs = { report: null, text: null, marks: {}, fail: null };
+const mockDocs = { report: null, text: null, marks: {}, fail: null, failOn: null };
 jest.mock('../../firebase', () => ({ db: { fake: true } }));
 jest.mock('firebase/firestore', () => ({
   collection: (_db, ...path) => ({ kind: 'collection', path: path.join('/') }),
@@ -15,6 +15,7 @@ jest.mock('firebase/firestore', () => ({
   getDoc: async (ref) => {
     mockCalls.push(['getDoc', ref.path]);
     if (mockDocs.fail) throw mockDocs.fail;
+    if (mockDocs.failOn && ref.path.startsWith(mockDocs.failOn)) throw Object.assign(new Error('Missing or insufficient permissions.'), { code: 'permission-denied' });
     const parts = ref.path.split('/');
     const data = parts[0] === 'reportTexts' ? mockDocs.text : parts[2] === 'milestones' ? mockDocs.marks[parts[3]] : mockDocs.report;
     return { exists: () => Boolean(data), id: parts[parts.length - 1], data: () => data };
@@ -64,6 +65,7 @@ beforeEach(() => {
   mockDocs.text = { approved: true, title: 'SAMPLE TEXT: t', areas: [] };
   mockDocs.marks = { parallaxIntake: { by: 'x' }, fitnessAssessment: { by: 'x' } };
   mockDocs.fail = null;
+  mockDocs.failOn = null;
 });
 
 test('a family read is a query on the athlete\'s seasonReports filtered to released, never a bare get', async () => {
@@ -156,4 +158,15 @@ test('round 4, fix 2: readReleaseState reads the two marks, the report and the t
   expect((await readReleaseState('ava')).textApproved).toBe(false);
   mockDocs.fail = Object.assign(new Error('offline'), { code: 'unavailable' });
   await expect(readReleaseState('ava')).rejects.toBeTruthy();
+});
+
+test('round 5, fix 1: a family whose read of the text is refused gets no text and no error: one read of the text, no retry', async () => {
+  mockLive.user = { uid: 'p1', role: 'parent' };
+  mockDocs.failOn = 'reportTexts/';
+  mockDocs.fail = null;
+  const parent = await mountHook(() => useSeasonReport('ava'));
+  expect(parent.result.current.error).toBeNull();
+  expect(parent.result.current.data).toMatchObject({ staff: false, report: { status: 'released' }, text: null });
+  expect(mockCalls.filter((c) => c[0] === 'getDoc' && c[1] === 'reportTexts/2026-27-intake')).toHaveLength(1);
+  await parent.unmount();
 });

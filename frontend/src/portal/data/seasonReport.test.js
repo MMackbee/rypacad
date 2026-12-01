@@ -1,6 +1,6 @@
 import {
   AREA_KEYS, CARD, CONTROL, FAMILY_HEADING, REASON, SUMMARY_FOCUS, ROSTER, STAND_IN_TEXT, STAFF_HIDDEN, dateLabel, isReport, linkAllowed, paragraphs, ratingWords, releaseReasons, reportPath,
-  rosterLine, rosterReady, staffLine, summaryRows, textUsable,
+  rosterLine, rosterReady, staffLine, summaryRows, textComplete, textUsable, STAFF_TEXT_UNAPPROVED,
 } from './seasonReport';
 
 const both = { parallax: true, fitness: true };
@@ -111,4 +111,15 @@ test('round 4: the new stand-in wording, exactly', () => {
   expect(FAMILY_HEADING).toBe('Intake report');
   expect(SUMMARY_FOCUS).toBe('Focus:');
   expect(ROSTER.reportLabel('Nico Whitfield', 'Hidden · ready to release')).toBe('Intake report, Nico Whitfield: Hidden · ready to release');
+});
+
+test('round 5, fix 2: textComplete is the whole shape without the approval; textUsable adds approved true; the new line is the brief\'s words', () => {
+  const area = (n) => ({ title: `T${n}`, body: `B${n}` });
+  const t = { title: 'Title', approved: false, areas: [1, 2, 3, 4].map(area) };
+  expect(textComplete(t)).toBe(true);
+  expect(textUsable(t)).toBe(false);
+  expect(textUsable({ ...t, approved: true })).toBe(true);
+  expect(textComplete({ ...t, areas: [1, 2, 3].map(area) })).toBe(false);
+  expect(textComplete(null)).toBe(false);
+  expect(STAFF_TEXT_UNAPPROVED).toBe("The academy's text is loaded but not approved. Families cannot see this report until it is approved.");
 });

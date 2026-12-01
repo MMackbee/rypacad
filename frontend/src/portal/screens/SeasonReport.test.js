@@ -269,3 +269,67 @@ test('round 4, finding 11: a release or pull back is acknowledged by a result li
   expect(document.activeElement.textContent).toBe('Pulled back.');
   await p.unmount();
 });
+
+const UNAPPROVED_LINE = "The academy's text is loaded but not approved. Families cannot see this report until it is approved.";
+const MISSING_LINE = "The academy's text is not loaded or not approved. This page shows stand-in text and the report cannot be released.";
+
+test('round 5, fix 2: staff see the loaded text before it is approved, under a line saying so; no release; no stand-in text', async () => {
+  for (const role of ['owner', 'ops', 'coach']) {
+    mockState.value = view({ viewer: { uid: 'o', role }, staff: true, report: HIDDEN_REPORT, text: { ...TEXT, approved: false }, marks: { parallax: true, fitness: true } });
+    const r = await mount();
+    const t = r.text();
+    expect(t).toContain(UNAPPROVED_LINE);
+    expect(t).not.toContain(MISSING_LINE);
+    expect(t).toContain('SAMPLE TEXT: Title');
+    expect(t).toContain('SAMPLE TEXT: Area 3');
+    expect(t).toContain('SAMPLE TEXT: scale words');
+    expect(t).not.toContain('STAND-IN');
+    expect(buttons(r.container)).toEqual(['‹ Back']); // the report cannot be released
+    await r.unmount();
+  }
+});
+
+test('round 5, fix 2: the three states for staff: none (stand-in), loaded and not approved (the text), approved (the text, no line)', async () => {
+  const staff = { ...OWNER, report: HIDDEN_REPORT, marks: { parallax: true, fitness: true } };
+  mockState.value = view({ ...staff, text: null });
+  const none = await mount();
+  expect(none.text()).toContain(MISSING_LINE);
+  expect(none.text()).not.toContain(UNAPPROVED_LINE);
+  expect(none.text()).toContain('STAND-IN TEXT: intake report');
+  expect(none.text()).not.toContain('SAMPLE TEXT: Title');
+  await none.unmount();
+  mockState.value = view({ ...staff, text: { ...TEXT, approved: false } });
+  const loaded = await mount();
+  expect(loaded.text()).toContain(UNAPPROVED_LINE);
+  expect(loaded.text()).toContain('SAMPLE TEXT: Title');
+  expect(loaded.text()).not.toContain('STAND-IN');
+  await loaded.unmount();
+  mockState.value = view({ ...staff });
+  const approved = await mount();
+  expect(approved.text()).not.toContain(UNAPPROVED_LINE);
+  expect(approved.text()).not.toContain(MISSING_LINE);
+  expect(approved.text()).toContain('SAMPLE TEXT: Title');
+  expect(buttons(approved.container)).toContain('Release to the family');
+  await approved.unmount();
+});
+
+test('round 5, fix 2: a text that is loaded but incomplete is "none" for staff (stand-in text)', async () => {
+  mockState.value = view({ ...OWNER, report: HIDDEN_REPORT, text: { ...TEXT, approved: false, areas: TEXT.areas.slice(0, 3) }, marks: { parallax: true, fitness: true } });
+  const r = await mount();
+  expect(r.text()).toContain(MISSING_LINE);
+  expect(r.text()).toContain('STAND-IN TEXT: area 4');
+  await r.unmount();
+});
+
+test('round 5, fix 2: a family never sees the unapproved text, nor the staff lines: none gives the "not available" page, loaded and not approved gives "being prepared"', async () => {
+  mockState.value = view({ text: { ...TEXT, approved: false } });
+  const prep = await mount();
+  expect(prep.text().replace(/^9:41/, '')).toBe('‹ BackIntake reportThis report is being prepared. Please check back soon.');
+  expect(prep.text()).not.toContain('SAMPLE TEXT');
+  await prep.unmount();
+  mockState.value = view({ text: null });
+  const none = await mount();
+  expect(none.text().replace(/^9:41/, '')).toBe('‹ BackIntake reportThis report is being prepared. Please check back soon.');
+  expect(none.text()).not.toContain('not approved');
+  await none.unmount();
+});

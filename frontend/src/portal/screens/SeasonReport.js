@@ -8,8 +8,8 @@ import { BackLink, Banner, Body, ErrorNotice, ScreenTitle } from '../components/
 import { REPORT_KEY, pullBackReport, releaseReport, useSeasonReport } from '../hooks/seasonReport';
 import { bump } from '../hooks/invalidate';
 import {
-  AREA_KEYS, CONTROL, REPORT_ID, FAMILY_HEADING, FAMILY_NOT_AVAILABLE, FAMILY_PREPARING, LABEL, LOAD_ERROR, STAND_IN_TEXT, STATUS, STAFF_TEXT_MISSING, isReport, staffLine,
-  summaryRows, textUsable,
+  AREA_KEYS, CONTROL, REPORT_ID, FAMILY_HEADING, FAMILY_NOT_AVAILABLE, FAMILY_PREPARING, LABEL, LOAD_ERROR, STAND_IN_TEXT, STATUS, STAFF_TEXT_MISSING, STAFF_TEXT_UNAPPROVED, isReport, staffLine,
+  summaryRows, textComplete, textUsable,
 } from '../data/seasonReport';
 
 const col = { padding: '0 22px 28px', display: 'flex', flexDirection: 'column', gap: 18, minWidth: 0 };
@@ -19,9 +19,10 @@ const col = { padding: '0 22px 28px', display: 'flex', flexDirection: 'column', 
  * academy's approved text, or one plain line: "not available" when there is
  * no report, "being prepared" when the text is not approved. It never sees
  * stand-in text or a hidden report's content. Staff see any report with a line
- * saying hidden or released; with no approved text the fixed blocks are
- * stand-in text and the report cannot be released. Release and Pull back are
- * the owner's alone.
+ * saying hidden or released; a loaded text that is not approved is shown to
+ * staff under a line saying so, with no text at all the fixed blocks are
+ * stand-in text, and either way the report cannot be released. Release and
+ * Pull back are the owner's alone.
  */
 export default function SeasonReport({ bare = false, athleteId, reportId = REPORT_ID, onBack }) {
   const { data, loading, error } = useSeasonReport(athleteId, reportId);
@@ -77,7 +78,8 @@ function ReportBody({ data, notice, onRelease, onPullBack }) {
   } else if (!isReport(report)) {
     return <Unavailable>{FAMILY_NOT_AVAILABLE}</Unavailable>;
   }
-  const text = approved ? data.text : STAND_IN_TEXT;
+  const loaded = !approved && textComplete(data.text); // staff only: the family branch returned above
+  const text = approved || loaded ? data.text : STAND_IN_TEXT;
   const name = data.athlete?.name;
   const n = report.notes ?? {};
   const rating = (k) => report.ratings?.[k] ?? null;
@@ -90,7 +92,7 @@ function ReportBody({ data, notice, onRelease, onPullBack }) {
       ) : null}
       {staff && (!approved || owner || notice) ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {!approved ? <Banner tone="red">{STAFF_TEXT_MISSING}</Banner> : null}
+          {!approved ? <Banner tone="red">{loaded ? STAFF_TEXT_UNAPPROVED : STAFF_TEXT_MISSING}</Banner> : null}
           {owner ? (
             <ReleaseControls
               report={report}

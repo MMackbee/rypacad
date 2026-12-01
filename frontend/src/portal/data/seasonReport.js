@@ -32,6 +32,8 @@ export const LOAD_ERROR = "This report didn't load. Check your connection and tr
 /** Staff lines. */
 export const STAFF_HIDDEN = 'Hidden: families cannot see this report.';
 export const staffReleasedLine = (dateLabel) => `Released ${dateLabel}.`;
+/** Staff: a complete text is stored but not approved yet. The page shows it; the report cannot be released (round 5). */
+export const STAFF_TEXT_UNAPPROVED = "The academy's text is loaded but not approved. Families cannot see this report until it is approved.";
 export const STAFF_TEXT_MISSING = "The academy's text is not loaded or not approved. This page shows stand-in text and the report cannot be released.";
 
 /** Why a report cannot be released. */
@@ -77,10 +79,12 @@ export const STAND_IN_TEXT = {
 
 /** A report is something to show: the stored document has a status. */
 export const isReport = (r) => Boolean(r) && (r.status === STATUS.hidden || r.status === STATUS.released);
-/** The text a family may see: stored, approved and complete (exactly four areas, each with a title and a body); anything else is "not usable". */
-export const textUsable = (t) => Boolean(t) && t.approved === true && typeof t.title === 'string'
+/** A stored text with the whole shape (a title, exactly four areas each with a title and a body), approved or not. */
+export const textComplete = (t) => Boolean(t) && typeof t.title === 'string'
   && Array.isArray(t.areas) && t.areas.length === AREA_KEYS.length
   && t.areas.every((a) => Boolean(a) && typeof a.title === 'string' && typeof a.body === 'string');
+/** The text a family may see: complete and approved; anything else is "not usable". */
+export const textUsable = (t) => textComplete(t) && t.approved === true;
 
 /** Plain text into paragraphs: a blank line starts a new one; lines inside one stay (rendered with pre-line). */
 export function paragraphs(text) {
