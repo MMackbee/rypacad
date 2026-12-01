@@ -6,6 +6,7 @@ import {
   parseCsv, matchHeaders, readRows, lookupReadyRows, nameGrade, buildPlan, formatPlan, resolveFamily,
 } from '../lib/intake-report.mjs';
 import * as report from '../lib/intake-report.mjs';
+import { confirmWords } from '../lib/intake-match.mjs';
 
 const FIXTURE = fileURLToPath(new URL('../fixtures/intake-reports-sample.csv', import.meta.url));
 const HEAD = parseCsv(fs.readFileSync(FIXTURE, 'utf8'))[0];
@@ -39,7 +40,6 @@ const TABLE = [
   // held: an initial on either side, equal or not
   ['Sky P.', 'Sky Parker', 'held', 'initial "P"'],
   ['Sky P', 'Sky Parker', 'held', 'initial "P"'],
-  ['Sky Q', 'Sky Parker', 'held', 'differs from the first letter'],
   ['Sky Parker', 'Sky P.', 'held', 'initial "P"'],
   ['Sky P.', 'Sky P.', 'held', 'initial "P"'],
   ['Dot L', 'Dot L', 'held', 'initial "L"'],
@@ -62,7 +62,9 @@ const TABLE = [
   // held: a record with no surname
   ['Sky Parker', 'Sky', 'held', 'no surname'],
   ['Sky Parker', '', 'held'],
-  // refused: both names have a real surname and the surnames differ
+  // refused: both names have a real surname and the surnames differ, or an initial is not the first letter of the other side's surname
+  ['Sky Q', 'Sky Parker', 'refused'],
+  ['Sky Parker', 'Sky Q.', 'refused'],
   ['Sky Parks', 'Sky Parker', 'refused'],
   ['Sky Fi', 'Sky Field', 'refused'],
   ['Al Ng', 'Al Ny', 'refused'],
@@ -80,7 +82,7 @@ test('fix 1: nameGrade gives each pair of names one grade, and says what differs
     if (grade === 'held') {
       assert.ok(g.why, `"${cell}" against "${record}" says why`);
       if (why) assert.ok(g.why.includes(why), `"${cell}" against "${record}": "${g.why}" holds "${why}"`);
-    } else assert.equal(g.why, undefined, `"${cell}" against "${record}" has no reason`);
+    } else if (grade === 'verified') assert.equal(g.why, undefined, `"${cell}" against "${record}" has no reason`);
   }
 });
 
@@ -134,9 +136,9 @@ test('fix 2: every row the plan writes, holds, leaves unchanged or refuses for i
 });
 
 test('fix 2: a row held and then confirmed shows the whole name too, and the plan prints no rating, note or number', async () => {
-  const plan = await planFor([['Dot P.']], { confirm: new Set(['pike-dot']) });
+  const plan = await planFor([['Dot P.']], { confirm: new Set([confirmWords('pike-dot', 'Dot P.', 'pat@example.com')]) });
   const text = formatPlan(plan);
-  assert.match(text, /row 2 {2}sheet "Dot P\." {2}athlete Dot Pike, Pike family {2}new {2}\(.*\) {2}confirmed by you/);
+  assert.match(text, /row 2 {2}sheet "Dot P\." {2}athlete Dot Pike, Pike family {2}new {2}\(.*\) {2}confirmed by you \(held because the Name cell gives only the initial "P" for the surname\)/);
   assert.doesNotMatch(text, /Sample note/);
 });
 

@@ -9,15 +9,32 @@
  * that same login); a child's own login and every staff account are left out on purpose.
  */
 
+import { createHash } from 'node:crypto';
+
 export const wordsOf = (name) => String(name ?? '').trim().split(/\s+/).filter(Boolean);
 export const bare = (w) => String(w).replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '').toLowerCase();
 
 const SUFFIXES = new Set(['jr', 'sr', 'junior', 'senior', 'ii', 'iii', 'iv', '2nd', '3rd', '4th']);
 const lettersIn = (w) => (w.match(/\p{L}/gu) ?? []).length;
 
-/** Pure: a name made comparable: NFKC, split on spaces, each word stripped of surrounding punctuation, empty words dropped, lower case. */
-export const comparableWords = (name) => String(name ?? '').normalize('NFKC').split(/\s+/)
-  .map((w) => w.replace(/^[^\p{L}\p{N}\p{M}]+|[^\p{L}\p{N}\p{M}]+$/gu, '').toLowerCase()).filter(Boolean);
+// Apostrophe-like marks (curly and modifier apostrophes, the grave and acute accent used as one, prime) and dash-like marks (hyphen to horizontal bar, minus, bullet and small hyphens).
+const APOSTROPHES = /[‘’‛ʹʻʼˈ`´′‵ꞌ]/g;
+const DASHES = /[‐-―−⁃﹘﹣]/g;
+/** Pure: one word as a person would call it the same word whatever its case: lower, upper, lower (so ß, ẞ and SS agree). */
+const foldCase = (w) => w.toLowerCase().toUpperCase().toLowerCase();
+
+/** Pure: a name made comparable: NFKC, apostrophe-like marks as ', dash-like marks as -, split on spaces, each word stripped of surrounding punctuation and case-folded, empty words dropped. */
+export const comparableWords = (name) => String(name ?? '').normalize('NFKC').replace(APOSTROPHES, "'").replace(DASHES, '-').split(/\s+/)
+  .map((w) => foldCase(w.replace(/^[^\p{L}\p{N}\p{M}]+|[^\p{L}\p{N}\p{M}]+$/gu, ''))).filter(Boolean);
+
+/**
+ * Pure: the eight characters that stand for one held row as it reads now: a hash of the athlete's id, the row's Name cell as typed and
+ * the row's email. A change to any of the three gives another code, so a confirmation given for one row does not carry to a changed row.
+ */
+export const confirmCode = (athleteId, nameCell, email) => createHash('sha256')
+  .update(JSON.stringify([String(athleteId), String(nameCell ?? ''), String(email ?? '')])).digest('hex').slice(0, 8);
+/** Pure: the exact words of a --confirm for one held row: <athleteId>:<code>. */
+export const confirmWords = (athleteId, nameCell, email) => `${athleteId}:${confirmCode(athleteId, nameCell, email)}`;
 
 /** Pure: how a comparable name stands at the surname: 'none' (one word), 'suffix' (only suffix words after the first word), or its last word before any suffix: 'real', 'initial' (one letter) or 'weak' (no letter). */
 function surnameOf(words) {
@@ -34,7 +51,8 @@ function surnameOf(words) {
  * Pure: how the sheet's Name cell stands against the athlete found for the row's email. Both names are first made comparable
  * (comparableWords). One definition of each grade:
  * verified: the two are the same list of words, two or more of them, the last with two or more letters. Nothing else.
- * refused: both have a real surname and the surnames differ. A real surname is the last word once generational suffix words
+ * refused: both have a real surname and the surnames differ; or one side gives only an initial for the surname and it is not the first
+ *   letter of the other side's surname (or initial). A real surname is the last word once generational suffix words
  *   (jr, sr, junior, senior, ii, iii, iv, 2nd, 3rd, 4th) are set aside, when it has two or more letters and is not the first word.
  * held: every other case (the first name is all that was matched): a one-word cell, an initial on either side, a suffix where a
  *   surname should be, the same surname with other words different, a record with no surname. The reason says what differs.
@@ -48,15 +66,16 @@ export function nameGrade(cell, athleteName) {
   const rec = surnameOf(a);
   if (c.length >= 2 && c.length === a.length && c.every((w, i) => w === a[i]) && lettersIn(c[c.length - 1]) >= 2) return { grade: 'verified' };
   if (sheet.kind === 'real' && rec.kind === 'real' && sheet.last !== rec.last) return { grade: 'refused' };
+  const wrongInitial = (side, other, who, whose) => (side.kind === 'initial' && (other.kind === 'real' || other.kind === 'initial') && side.last !== [...other.last][0]
+    ? { grade: 'refused', why: `${who} gives only the initial "${side.last.toUpperCase()}" for the surname, which is not the first letter of ${whose} surname` } : null);
+  const bad = wrongInitial(sheet, rec, 'the Name cell', "the athlete's") ?? wrongInitial(rec, sheet, "the athlete's record", "the sheet's");
+  if (bad) return bad;
   const held = (why) => ({ grade: 'held', why });
   if (sheet.kind === 'none') return held('the Name cell has no surname, so only the first name was matched');
   if (rec.kind === 'none') return held(`the athlete's record has no surname, so the sheet's surname "${wordsOf(cell).pop()}" could not be checked`);
   if (sheet.kind === 'suffix') return held('the Name cell gives only a suffix where the surname should be, so the surname could not be checked');
   if (rec.kind === 'suffix') return held('the athlete\'s record gives only a suffix where the surname should be, so the sheet\'s surname could not be checked');
-  if (sheet.kind === 'initial') {
-    const agrees = rec.kind !== 'weak' && sheet.last === [...rec.last][0];
-    return held(`the Name cell gives only the initial "${sheet.last.toUpperCase()}" for the surname${agrees ? '' : ', which differs from the first letter of the athlete\'s surname'}`);
-  }
+  if (sheet.kind === 'initial') return held(`the Name cell gives only the initial "${sheet.last.toUpperCase()}" for the surname`);
   if (rec.kind === 'initial') return held(`the athlete's record gives only the initial "${rec.last.toUpperCase()}" for the surname, so the sheet's surname could not be checked`);
   if (sheet.kind === 'real' && rec.kind === 'real') return held('the surname agrees but the rest of the name differs (a middle name or a suffix on one side only)');
   return held('the surname could not be checked: it is not a word of two or more letters on both sides');

@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import {
   parseCsv, matchHeaders, readRows, lookupReadyRows, buildPlan, formatPlan, parseImportArgs, nameGrade, resolveFamily, unusedConfirmMessage, reportDocument, buildReportWrites,
 } from '../lib/intake-report.mjs';
+import { confirmWords } from '../lib/intake-match.mjs';
 
 const FIXTURE = fileURLToPath(new URL('../fixtures/intake-reports-sample.csv', import.meta.url));
 const HEAD = parseCsv(fs.readFileSync(FIXTURE, 'utf8'))[0];
@@ -85,9 +86,9 @@ test('item 2: nameGrade is verified, held or refused, from one function', () => 
     assert.match(g.why, /only the initial "F"/);
   }
   const wrong = nameGrade('Sky M', 'Sky Field');
-  assert.equal(wrong.grade, 'held', 'an initial that differs is held, not refused');
+  assert.equal(wrong.grade, 'refused', 'an initial that is not the first letter of the portal surname is refused');
   assert.match(wrong.why, /only the initial "M"/);
-  assert.match(wrong.why, /differs/);
+  assert.match(wrong.why, /not the first letter/);
   const bare = nameGrade('Sky Field', 'Sky');
   assert.equal(bare.grade, 'held');
   assert.match(bare.why, /record has no surname/);
@@ -104,6 +105,8 @@ const planFor = async (pairs, extra = {}, fam = FAM) => {
   return buildPlan({ rows, lookups, stored: extra.stored ?? new Map(), ...extra });
 };
 const SKY = ['Sky Lee', 'mia@example.com'];
+// The words the plan prints under a held row: the athlete, the cell as typed and the email.
+const cw = (id, cell) => confirmWords(id, cell, 'mia@example.com');
 
 test('item 2: a verified row is written as before; a held row is not written, with or without --yes (the plan has no yes)', async () => {
   const plan = await planFor([SKY, ['Moss', 'mia@example.com']]);
@@ -113,17 +116,20 @@ test('item 2: a verified row is written as before; a held row is not written, wi
   assert.equal(plan.accepted[0].confirmed, undefined);
 });
 
-test('item 2: held rows of every kind, and an initial that differs, are listed; a surname that disagrees is refused', async () => {
-  const plan = await planFor([['Sky L', 'mia@example.com'], ['Moss Q', 'mia@example.com'], ['Bare Lee', 'mia@example.com']]);
+test('item 2: held rows of every kind are listed; a surname that disagrees, or an initial that is not its first letter, is refused', async () => {
+  const plan = await planFor([['Sky L', 'mia@example.com'], ['Moss L', 'mia@example.com'], ['Bare Lee', 'mia@example.com']]);
   assert.deepEqual(plan.held.map((h) => h.athlete.id), ['lee-sky', 'lee-moss', 'lee-bare']);
   assert.deepEqual(plan.accepted, []);
   const refused = await planFor([['Sky Moon', 'mia@example.com']]);
   assert.equal(refused.held.length, 0);
   assert.match(refused.refusals[0].reasons.join(), /surname does not match/);
+  const initial = await planFor([['Moss Q', 'mia@example.com']]);
+  assert.equal(initial.held.length, 0);
+  assert.match(initial.refusals[0].reasons.join(), /initial "Q".*not the first letter/);
 });
 
 test('item 3: --confirm writes a held row, marked as confirmed; it applies to the resolved athlete only', async () => {
-  const plan = await planFor([SKY, ['Moss', 'mia@example.com']], { confirm: new Set(['lee-moss']) });
+  const plan = await planFor([SKY, ['Moss', 'mia@example.com']], { confirm: new Set([cw('lee-moss', 'Moss')]) });
   assert.deepEqual(plan.accepted.map((a) => [a.athlete.id, a.confirmed === true]), [['lee-sky', false], ['lee-moss', true]]);
   assert.deepEqual(plan.held.filter((h) => !h.confirmed), []);
   assert.deepEqual(plan.unusedConfirms, []);
@@ -131,38 +137,38 @@ test('item 3: --confirm writes a held row, marked as confirmed; it applies to th
   assert.match(text, /row 3 .*confirmed by you/);
   assert.doesNotMatch(text.split('\n').find((l) => /row 2 /.test(l)), /confirmed by you/);
   // Another athlete's id: that row stays held and the confirmation is unused; it never changes who the row resolves to.
-  const other = await planFor([['Moss', 'mia@example.com']], { confirm: new Set(['lee-sky']) });
+  const other = await planFor([['Moss', 'mia@example.com']], { confirm: new Set([cw('lee-sky', 'Moss')]) });
   assert.deepEqual(other.accepted, []);
   assert.deepEqual(other.held.map((h) => h.athlete.id), ['lee-moss']);
-  assert.deepEqual(other.unusedConfirms, ['lee-sky']);
+  assert.deepEqual(other.unusedConfirms, [cw('lee-sky', 'Moss')]);
 });
 
 test('item 3: a confirmation never overrides a refusal, and applies only to a held row', async () => {
   // A surname that disagrees, a test family, a first name that is not in the family, a duplicate athlete: each stays refused.
-  const mismatch = await planFor([['Sky Moon', 'mia@example.com']], { confirm: new Set(['lee-sky']) });
+  const mismatch = await planFor([['Sky Moon', 'mia@example.com']], { confirm: new Set([cw('lee-sky', 'Sky Moon')]) });
   assert.deepEqual(mismatch.accepted, []);
   assert.equal(mismatch.refusals.length, 1);
-  assert.deepEqual(mismatch.unusedConfirms, ['lee-sky']);
-  const testFam = await planFor([['Sky', 'mia@example.com']], { confirm: new Set(['lee-sky']) }, { ...FAM, household: { ...FAM.household, test: true } });
+  assert.deepEqual(mismatch.unusedConfirms, [cw('lee-sky', 'Sky Moon')]);
+  const testFam = await planFor([['Sky', 'mia@example.com']], { confirm: new Set([cw('lee-sky', 'Sky')]) }, { ...FAM, household: { ...FAM.household, test: true } });
   assert.deepEqual(testFam.accepted, []);
   assert.match(testFam.refusals[0].reasons.join(), /test family/);
-  assert.deepEqual(testFam.unusedConfirms, ['lee-sky']);
-  const twice = await planFor([['Sky', 'mia@example.com'], ['Sky L', 'mia@example.com']], { confirm: new Set(['lee-sky']) });
+  assert.deepEqual(testFam.unusedConfirms, [cw('lee-sky', 'Sky')]);
+  const twice = await planFor([['Sky', 'mia@example.com'], ['Sky L', 'mia@example.com']], { confirm: new Set([cw('lee-sky', 'Sky')]) });
   assert.deepEqual(twice.accepted, []);
   assert.equal(twice.refusals.length, 2);
-  assert.deepEqual(twice.unusedConfirms, ['lee-sky']);
+  assert.deepEqual(twice.unusedConfirms, [cw('lee-sky', 'Sky')]);
   // A verified row's athlete id is not a held row: unused.
-  const verified = await planFor([SKY], { confirm: new Set(['lee-sky']) });
+  const verified = await planFor([SKY], { confirm: new Set([cw('lee-sky', 'Sky Lee')]) });
   assert.deepEqual(verified.accepted.map((a) => a.confirmed), [undefined]);
-  assert.deepEqual(verified.unusedConfirms, ['lee-sky']);
+  assert.deepEqual(verified.unusedConfirms, [cw('lee-sky', 'Sky Lee')]);
   // The same with a stored released report that differs: refused, never written.
-  const released = await planFor([['Sky', 'mia@example.com']], { confirm: new Set(['lee-sky']), stored: new Map([['lee-sky', { status: 'released', ratings: { a1: 1 } }]]) });
+  const released = await planFor([['Sky', 'mia@example.com']], { confirm: new Set([cw('lee-sky', 'Sky')]), stored: new Map([['lee-sky', { status: 'released', ratings: { a1: 1 } }]]) });
   assert.deepEqual(released.accepted, []);
   assert.match(released.refusals[0].reasons.join(), /already released/);
 });
 
 test('item 3: unusedConfirmMessage names the confirmations that matched nothing and is null when none are unused', async () => {
-  const plan = await planFor([['Moss', 'mia@example.com']], { confirm: new Set(['lee-moss', 'stale-id']) });
+  const plan = await planFor([['Moss', 'mia@example.com']], { confirm: new Set([cw('lee-moss', 'Moss'), 'stale-id']) });
   assert.deepEqual(plan.unusedConfirms, ['stale-id']);
   const msg = unusedConfirmMessage(plan);
   assert.match(msg, /these confirmations matched nothing/);
@@ -178,14 +184,16 @@ test('item 4: the plan lists what is held, with the id and the exact words to co
   assert.match(text, /Held for your confirmation \(not written\):/);
   assert.match(text, /row 3 {2}sheet "Moss" {2}athlete Moss Lee, Lee family {2}id lee-moss\n {4}the Name cell has no surname/);
   assert.match(text, /row 4 {2}sheet "Bare Lee" {2}athlete Bare, Lee family {2}id lee-bare\n {4}the athlete's record has no surname/);
-  assert.match(text, /To write all of the held rows, add to the command: --confirm lee-moss --confirm lee-bare/);
+  assert.doesNotMatch(text, /To write all of the held rows/);
+  assert.match(text, new RegExp(`to write this row, add: --confirm ${cw('lee-moss', 'Moss')}\n`));
+  assert.match(text, new RegExp(`to write this row, add: --confirm ${cw('lee-bare', 'Bare Lee')}\n`));
   assert.match(text, /Check each row against your sheet first/);
   assert.match(text, /Totals: 1 to write, 2 held, 0 unchanged, 1 refused, 0 warnings, 0 not ready\./);
   assert.doesNotMatch(text, /Sample note/);
   // Nothing held: no section.
   assert.doesNotMatch(formatPlan(await planFor([SKY])), /Held for your/);
   // Once confirmed the section is gone, the row is written and marked.
-  const done = formatPlan(await planFor([SKY, ['Moss', 'mia@example.com'], ['Bare Lee', 'mia@example.com']], { confirm: new Set(['lee-moss', 'lee-bare']) }));
+  const done = formatPlan(await planFor([SKY, ['Moss', 'mia@example.com'], ['Bare Lee', 'mia@example.com']], { confirm: new Set([cw('lee-moss', 'Moss'), cw('lee-bare', 'Bare Lee')]) }));
   assert.doesNotMatch(done, /Held for your/);
   assert.match(done, /Totals: 3 to write, 0 held, /);
   assert.equal((done.match(/confirmed by you/g) ?? []).length, 2);
@@ -197,10 +205,10 @@ test('item 4: what the plan prints from a sheet or a record is shown with contro
 });
 
 test('item 3: --confirm may be given any number of times; --file and the flags still once', () => {
-  const ok = parseImportArgs(['--file', 'a.csv', '--confirm', 'lee-moss', '--confirm', 'lee-bare', '--confirm', 'lee-moss']);
-  assert.deepEqual(ok.confirm, ['lee-moss', 'lee-bare']);
+  const ok = parseImportArgs(['--file', 'a.csv', '--confirm', 'lee-moss:0123abcd', '--confirm', 'lee-bare:89ef0123', '--confirm', 'lee-moss:0123abcd']);
+  assert.deepEqual(ok.confirm, ['lee-moss:0123abcd', 'lee-bare:89ef0123']);
   assert.deepEqual(parseImportArgs(['--file', 'a.csv']).confirm, []);
-  assert.match(parseImportArgs(['--file', 'a.csv', '--confirm']).error, /--confirm needs an athlete id/);
+  assert.match(parseImportArgs(['--file', 'a.csv', '--confirm']).error, /--confirm needs an athlete id and its code/);
   assert.match(parseImportArgs(['--file', 'a.csv', '--confirm', '--yes']).error, /--confirm needs an athlete id/);
   assert.match(parseImportArgs(['--file', 'a.csv', '--confirm', 'a b']).error, /--confirm needs an athlete id/);
   assert.match(parseImportArgs(['--file', 'a.csv', '--confirm', 'a/b']).error, /--confirm needs an athlete id/);

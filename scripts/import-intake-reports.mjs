@@ -2,7 +2,7 @@
 /**
  * Import the intake reports from the owner's sheet (hq card 42, 2026-11-30).
  *
- *   node scripts/import-intake-reports.mjs --file sheet.csv [--confirm <athleteId>]... [--prod] [--allow-test-family] [--yes]
+ *   node scripts/import-intake-reports.mjs --file sheet.csv [--confirm <athleteId>:<code>]... [--prod] [--allow-test-family] [--yes]
  *
  * WITHOUT --yes this only prints its plan and writes nothing (there is no
  * --dry-run flag). --yes writes. The plan shows, for each ready row, the
@@ -28,10 +28,14 @@
  * first name could be matched (a one-word cell, an initial, a suffix where a
  * surname should be, a middle name or suffix on one side only, a record with no
  * surname) the row is HELD:
- * the plan lists it with the athlete's id and it is written only when the run
- * carries --confirm <that id> (any number of times). A confirmation never lifts a
- * refusal; one that matches no held row stops a real run before anything is
- * written. Test families are refused unless --allow-test-family.
+ * the plan lists it with the athlete's id and, under it, the exact words for that
+ * row: --confirm <athleteId>:<code>. The code is worked out from the athlete's id,
+ * the row's Name cell as typed and the row's email, so it changes when any of them
+ * changes; the row is written only when the run carries its words (one --confirm
+ * per held row, no combined line). A row whose surname differs, or whose one-letter
+ * surname is not the first letter of the portal's surname, is refused, not held. A
+ * confirmation never lifts a refusal; one that matches no held row as it reads now
+ * (no code, a wrong code, a changed row) stops a real run before anything is written. Test families are refused unless --allow-test-family.
  * Production auth is scripts/lib/prod-auth.mjs; the emulator without --prod.
  */
 import fs from 'node:fs';
@@ -39,10 +43,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveTarget, queryCollection, eqFilter, getDoc, docName, fsFields, fsDecode, commit, PROJECT_ID } from './lib/firestore-rest.mjs';
 import {
-  REPORT_ID, resolveFamily, usersForEmail, stopBeforeWrite, parseCsv, decodeUtf8, checkCells, checkPadded, matchHeaders, readRows, lookupReadyRows, buildPlan, formatPlan, buildReportWrites, parseImportArgs, sizeProblem, visible,
+  REPORT_ID, resolveFamily, usersForEmail, stopBeforeWrite, writtenLine, parseCsv, decodeUtf8, checkCells, checkPadded, matchHeaders, readRows, lookupReadyRows, buildPlan, formatPlan, buildReportWrites, parseImportArgs, sizeProblem, visible,
 } from './lib/intake-report.mjs';
 
-const USAGE = 'Usage: node scripts/import-intake-reports.mjs --file <csv> [--confirm <athleteId>]... [--prod] [--allow-test-family] [--yes]\nWithout --yes it only prints its plan and writes nothing.';
+const USAGE = 'Usage: node scripts/import-intake-reports.mjs --file <csv> [--confirm <athleteId>:<code>]... [--prod] [--allow-test-family] [--yes]\nWithout --yes it only prints its plan and writes nothing.';
 
 /** One read of a doc and its updateTime together, so the precondition guards the values checked. */
 async function readWithTime(target, collectionPath, id) {
@@ -116,14 +120,14 @@ export async function main(argv = process.argv.slice(2)) {
   const stop = stopBeforeWrite(plan, { yes: args.yes });
   if (stop) { console.error(`\n${visible(stop)}`); return 1; }
 
-  const confirmedRows = new Map(plan.accepted.filter((a) => a.confirmed).map((a) => [a.athlete.id, a.row.rowNumber]));
+  const confirmedRows = new Map(plan.accepted.filter((a) => a.confirmed).map((a) => [a.athlete.id, a]));
   let written = 0;
   const failed = [];
   for (const { athleteId, write } of buildReportWrites(plan.accepted, { docName, fsFields, updateTimes })) {
     try {
       await commit(target, [write]);
       written++;
-      if (confirmedRows.has(athleteId)) console.log(`  row ${confirmedRows.get(athleteId)} (athlete ${visible(athleteId)}) written, confirmed by you`);
+      if (confirmedRows.has(athleteId)) console.log(visible(writtenLine(confirmedRows.get(athleteId))));
     } catch (e) { failed.push(`${athleteId}: ${e.message}`); }
   }
   console.log(`\nWritten: ${written} of ${plan.accepted.length} (hidden; the owner releases them in the portal).`);

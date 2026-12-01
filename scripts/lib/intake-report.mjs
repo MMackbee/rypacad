@@ -13,9 +13,9 @@
  */
 
 import { visible } from './intake-csv.mjs';
-import { lookupRow, nameGrade, wordsOf } from './intake-match.mjs';
+import { confirmWords, lookupRow, nameGrade, wordsOf } from './intake-match.mjs';
 
-export { comparableWords, lookupRow, nameGrade, pickAthlete, qualifyAccount, resolveFamily, usersForEmail, wordsOf } from './intake-match.mjs';
+export { comparableWords, confirmCode, confirmWords, lookupRow, nameGrade, pickAthlete, qualifyAccount, resolveFamily, usersForEmail, wordsOf } from './intake-match.mjs';
 
 export { decodeUtf8, parseCsv, checkCells, visible } from './intake-csv.mjs';
 export const noteColumns = (index) => ['notes.enjoyed', 'notes.swing', 'notes.coach'].map((k) => index[k]);
@@ -144,7 +144,7 @@ export function readRows(records, index) {
     const ready = READY_WORDS.has(get('ready').trim().toLowerCase());
     const name = get('name').replace(/\s+/g, ' ').trim();
     const email = get('email').trim();
-    const r = { rowNumber: i + 2, ready, name, firstName: firstNameOf(name), email, errors, report: null, short: !!cells.padded };
+    const r = { rowNumber: i + 2, ready, name, nameCell: get('name'), firstName: firstNameOf(name), email, errors, report: null, short: !!cells.padded };
     if (ready) {
       // A control character in any cell refuses the row; one in its name or email also keeps it from being looked up.
       const mailable = new Set([...AREAS.map((a) => index[`focus.${a}`]), ...['notes.enjoyed', 'notes.swing', 'notes.coach', 'writtenBy'].map((k) => index[k])]);
@@ -238,12 +238,16 @@ export function mentionedNames(row, others) {
 
 /** The athlete as the owner checks a row: the whole name as the portal has it, and the family's name. */
 const whoIs = (athlete, household) => `${athlete.name}, ${household?.name ?? 'no family name'}`;
+const CONFIRMED = (why) => `confirmed by you (held because ${why})`;
+/** Pure: the run's line for one confirmed row it wrote: the Name cell as typed, the whole athlete and family, and why it was held. */
+export const writtenLine = ({ row, athlete, household, why }) => `  row ${row.rowNumber}  sheet "${row.name}"  athlete ${whoIs(athlete, household)}  written, ${CONFIRMED(why)}`;
 
 /**
  * Pure: what the run would do. rows: from readRows; lookups: by row number; stored: the athlete's stored report (or null) by athlete id;
- * confirm: the athlete ids the owner confirmed with --confirm. A held row (the Name cell matched on the first name only) is written
- * only when its athlete's id was confirmed; a confirmation changes nothing else: it never lifts a refusal and never picks the athlete.
- * A confirmation that matches no held row of this file is listed in unusedConfirms.
+ * confirm: the words the owner gave with --confirm, each `<athleteId>:<code>` (intake-match.mjs confirmWords). A held row (the Name cell matched
+ * on the first name only) is written only when the words printed for that very row (its athlete, its Name cell as typed and its email) were
+ * given; a confirmation changes nothing else: it never lifts a refusal and never picks the athlete. A confirmation that matches no held
+ * row of this file as it reads now (no code, a wrong code, a row that changed, a row that is not held) is listed in unusedConfirms.
  */
 export function buildPlan({ rows, lookups, stored, allowTestFamily = false, confirm = new Set() }) {
   const ready = rows.filter((r) => r.ready);
@@ -255,7 +259,7 @@ export function buildPlan({ rows, lookups, stored, allowTestFamily = false, conf
     if (!l || l.error) { if (l?.error) reasons.get(r.rowNumber).push(l.error); continue; }
     found.set(r.rowNumber, l);
     const g = nameGrade(r.name, l.athlete.name);
-    if (g.grade === 'refused') reasons.get(r.rowNumber).push("the sheet's surname does not match the athlete found for this email");
+    if (g.grade === 'refused') reasons.get(r.rowNumber).push(g.why ?? "the sheet's surname does not match the athlete found for this email");
     else grades.set(r.rowNumber, g);
     if ((l.household?.test === true || l.athlete.test === true) && !allowTestFamily) {
       reasons.get(r.rowNumber).push('this is a test family (pass --allow-test-family to import it)');
@@ -277,15 +281,17 @@ export function buildPlan({ rows, lookups, stored, allowTestFamily = false, conf
       if (old?.status === 'released') { reasons.get(r.rowNumber).push('this athlete\'s report is already released and the sheet differs; pull it back first'); continue; }
       const kind = old ? 'replace' : 'new';
       if (grades.get(r.rowNumber).grade === 'held') {
-        const confirmed = confirm.has(l.athlete.id);
-        held.push({ row: r, athlete: l.athlete, household: l.household, why: grades.get(r.rowNumber).why, kind, confirmed });
-        if (confirmed) accepted.push({ row: r, athlete: l.athlete, household: l.household, kind, confirmed: true });
+        const why = grades.get(r.rowNumber).why;
+        const words = confirmWords(l.athlete.id, r.nameCell ?? r.name, r.email);
+        const confirmed = confirm.has(words);
+        held.push({ row: r, athlete: l.athlete, household: l.household, why, kind, confirmed, words });
+        if (confirmed) accepted.push({ row: r, athlete: l.athlete, household: l.household, kind, confirmed: true, why });
       } else accepted.push({ row: r, athlete: l.athlete, household: l.household, kind });
     }
   }
   accepted.sort((x, y) => x.row.rowNumber - y.row.rowNumber);
-  const heldIds = new Set(held.map((h) => h.athlete.id));
-  const unusedConfirms = [...confirm].filter((id) => !heldIds.has(id));
+  const heldWords = new Set(held.map((h) => h.words));
+  const unusedConfirms = [...confirm].filter((words) => !heldWords.has(words));
   const refusals = ready.filter((r) => reasons.get(r.rowNumber).length).map((r) => ({
     rowNumber: r.rowNumber, reasons: reasons.get(r.rowNumber), name: r.name, athlete: found.get(r.rowNumber)?.athlete ?? null, household: found.get(r.rowNumber)?.household ?? null,
   }));
@@ -299,7 +305,7 @@ export function buildPlan({ rows, lookups, stored, allowTestFamily = false, conf
 
 /** Pure: the line that stops a real run when a --confirm matched no held row of this file, or null. */
 export const unusedConfirmMessage = (plan) => (plan.unusedConfirms?.length
-  ? `Not used: these confirmations matched nothing: ${plan.unusedConfirms.join(', ')}. A confirmation applies only to a held row listed in this plan; remove it, or run the plan again and use the words it prints.` : null);
+  ? `Not used: these confirmations matched nothing: ${plan.unusedConfirms.join(', ')}. A confirmation applies only to a held row of this plan, as that row reads now, with the words the plan prints under it; remove it, or run the plan again and use the words it prints.` : null);
 
 /** Pure: why a real run must stop before writing anything (a --confirm that matched no held row), or null. A plan-only run never stops. */
 export const stopBeforeWrite = (plan, { yes }) => {
@@ -316,9 +322,9 @@ export function formatPlan(plan, { ignored = [], unknown = [], blank = 0 } = {})
   out.push(`Rows read ${plan.rowsRead}${blank ? ` (${blank} empty rows skipped)` : ''}; not ready ${plan.notReady}.`);
   const short = plan.shortRows ?? [];
   if (short.length) out.push(`Rows with fewer cells than the header, read as not ready: ${short.length > 1 ? 'rows' : 'row'} ${short.length > 1 ? `${short.slice(0, -1).join(', ')} and ${short[short.length - 1]}` : short[0]}.`);
-  const line = ({ row, athlete, household, kind, confirmed }) => {
+  const line = ({ row, athlete, household, kind, confirmed, why }) => {
     const c = filledCount(row.report);
-    return `  row ${row.rowNumber}  sheet "${row.name}"  athlete ${whoIs(athlete, household)}  ${kind === 'new' ? 'new' : kind === 'replace' ? 'replaces the unreleased report' : 'unchanged'}  (${c.ratings} ratings, ${c.focus} focus lines, ${c.notes} notes, ${c.numbers} numbers)${confirmed ? '  confirmed by you' : ''}`;
+    return `  row ${row.rowNumber}  sheet "${row.name}"  athlete ${whoIs(athlete, household)}  ${kind === 'new' ? 'new' : kind === 'replace' ? 'replaces the unreleased report' : 'unchanged'}  (${c.ratings} ratings, ${c.focus} focus lines, ${c.notes} notes, ${c.numbers} numbers)${confirmed ? `  ${CONFIRMED(why)}` : ''}`;
   };
   out.push(plan.accepted.length ? 'Would write:' : 'Nothing to write.');
   out.push(...plan.accepted.map(line));
@@ -327,9 +333,8 @@ export function formatPlan(plan, { ignored = [], unknown = [], blank = 0 } = {})
   const waiting = (plan.held ?? []).filter((h) => !h.confirmed);
   if (waiting.length) {
     out.push('Held for your confirmation (not written):');
-    for (const h of waiting) out.push(`  row ${h.row.rowNumber}  sheet "${h.row.name}"  athlete ${whoIs(h.athlete, h.household)}  id ${h.athlete.id}`, `    ${h.why}`);
-    out.push(`To write all of the held rows, add to the command: ${waiting.map((h) => `--confirm ${h.athlete.id}`).join(' ')}`);
-    out.push('Check each row against your sheet first: the Name cell does not prove the athlete is the child you mean.');
+    for (const h of waiting) out.push(`  row ${h.row.rowNumber}  sheet "${h.row.name}"  athlete ${whoIs(h.athlete, h.household)}  id ${h.athlete.id}`, `    ${h.why}`, `    to write this row, add: --confirm ${h.words}`);
+    out.push('Check each row against your sheet first: the Name cell does not prove the athlete is the child you mean. The words belong to the row as it reads now; if the row changes, run the plan again.');
   }
   const unused = unusedConfirmMessage(plan);
   if (unused) out.push(unused);
@@ -432,7 +437,7 @@ export function decideText({ mode, stored, replaceApproved = false }) {
 
 // ---- the command lines -----------------------------------------------------
 
-const ID_RE = /^[^\s/\u0000-\u001F\u007F-\u009F]{1,128}$/u;
+const ID_RE = /^[^\s/\u0000-\u001F\u007F-\u009F]{1,137}$/u; // an athlete id of up to 128 characters, a colon and the eight-character code
 function parseFlags(argv, { values, flags, repeat = [] }) {
   const out = {};
   for (let i = 0; i < argv.length; i++) {
@@ -440,7 +445,7 @@ function parseFlags(argv, { values, flags, repeat = [] }) {
     if (flags.includes(a)) out[a.slice(2)] = true;
     else if (repeat.includes(a)) {
       const v = argv[++i];
-      if (v == null || v.startsWith('--') || !ID_RE.test(v)) return { error: `${a} needs an athlete id, as the plan prints it.` };
+      if (v == null || v.startsWith('--') || !ID_RE.test(v)) return { error: `${a} needs an athlete id and its code (<athleteId>:<code>), as the plan prints it.` };
       out[a.slice(2)] = [...(out[a.slice(2)] ?? []), v];
     } else if (values.includes(a)) {
       const v = argv[++i];
@@ -452,7 +457,7 @@ function parseFlags(argv, { values, flags, repeat = [] }) {
   return { out };
 }
 
-/** Pure: import-intake-reports.mjs --file <csv> [--confirm <athleteId>]... [--prod] [--allow-test-family] [--yes]. Without --yes it only prints its plan. */
+/** Pure: import-intake-reports.mjs --file <csv> [--confirm <athleteId>:<code>]... [--prod] [--allow-test-family] [--yes]. Without --yes it only prints its plan. */
 export function parseImportArgs(argv) {
   const r = parseFlags(argv, { values: ['--file'], flags: ['--prod', '--allow-test-family', '--yes'], repeat: ['--confirm'] });
   if (r.error) return r;

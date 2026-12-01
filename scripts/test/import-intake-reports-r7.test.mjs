@@ -57,7 +57,7 @@ test('the sample sheet reads the same with every line ending turned to CRLF, to 
   const NOTE = 'SAMPLE note, with a comma and a "quote"';
   const base = parseCsv(withEol(SAMPLE_TEXT, '\n'));
   assert.equal(base[1][17], NOTE);
-  assert.equal(base.length, 32);
+  assert.equal(base.length, 33);
   for (const eol of ['\r\n', '\r']) assert.deepEqual(parseCsv(withEol(SAMPLE_TEXT, eol)), base, JSON.stringify(eol));
   for (const eol of ['\r\n', '\n', '\r']) assert.equal(refusal(withEol(SAMPLE_TEXT, eol)), null, JSON.stringify(eol));
 });
@@ -135,7 +135,7 @@ test('a note that holds line breaks refuses the file: each of the three notes, w
 
 test('the sample sheet passes the cell checks as it is', () => {
   assert.equal(refusal(SAMPLE_TEXT), null);
-  assert.equal(parseCsv(SAMPLE_TEXT).length, 32);
+  assert.equal(parseCsv(SAMPLE_TEXT).length, 33);
 });
 
 // ---- fix 3 (round 7 numbering): the plan names the short rows ---------------------------------------------------

@@ -15,10 +15,13 @@ const rowsOf = (pairs) => readRows([HEAD, ...pairs.map(([name, email], i) => HEA
 
 // ---- fix 1: an initial is never a verified surname ----------------------------------------------------------------
 
-test('fix 1: a one-letter last word on either side is held, whatever the other side holds', () => {
-  for (const [cell, record] of [['Sky P.', 'Sky P.'], ['Sky P', 'Sky P.'], ['Sky P.', 'Sky Parker'], ['Sky Parker', 'Sky P.'], ['Sky Q', 'Sky P.'], ['Dot L', 'Dot L']]) {
+test('fix 1: a one-letter last word on either side is held when it agrees with the other side, and refused when it does not', () => {
+  for (const [cell, record] of [['Sky P.', 'Sky P.'], ['Sky P', 'Sky P.'], ['Sky P.', 'Sky Parker'], ['Sky Parker', 'Sky P.'], ['Dot L', 'Dot L']]) {
     assert.equal(nameGrade(cell, record).grade, 'held', `${cell} against ${record}`);
     assert.ok(nameGrade(cell, record).why, `${cell} against ${record} says why`);
+  }
+  for (const [cell, record] of [['Sky Q', 'Sky P.'], ['Sky Q.', 'Sky Parker'], ['Sky Parker', 'Sky Q.']]) {
+    assert.equal(nameGrade(cell, record).grade, 'refused', `${cell} against ${record}`);
   }
 });
 

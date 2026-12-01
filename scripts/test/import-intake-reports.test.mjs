@@ -6,6 +6,7 @@ import {
   COLUMNS, LIMITS, parseCsv, matchHeaders, readRows, firstNameOf, pickAthlete, mentionedNames, sameContent, canLookUp, lookupRow, lookupReadyRows, nameGrade,
   buildPlan, formatPlan, reportDocument, buildReportWrites, parseImportArgs, REPORT_ID,
 } from '../lib/intake-report.mjs';
+import { confirmWords } from '../lib/intake-match.mjs';
 
 const FIXTURE = fileURLToPath(new URL('../fixtures/intake-reports-sample.csv', import.meta.url));
 const sheet = () => parseCsv(fs.readFileSync(FIXTURE, 'utf8'));
@@ -31,6 +32,9 @@ const fixturePlan = async (extra = {}) => {
   const { rows } = readRows(recs, heads.index);
   return { rows, heads, plan: buildPlan({ rows, lookups: await lookupsFor(rows), stored: STORED(), ...extra }) };
 };
+// The words the plan prints under a held row of the sample sheet.
+const SAGE_WORDS = confirmWords('sage-parker', 'Sage P.', 'sam.parker@example.com');
+const PIA_WORDS = confirmWords('pia-moore', 'Pia Vega', 'ren.moore@example.com');
 const reasonsOf = (plan, n) => plan.refusals.find((f) => f.rowNumber === n)?.reasons.join('; ') ?? null;
 const rowOf = (rows, pred) => rows.find(pred).rowNumber;
 
@@ -108,8 +112,9 @@ test('every refusal of B.5, by name, from the sample sheet', async () => {
   assert.equal(msgs((r) => r.errors.some((e) => /Name cell is empty/.test(e))).length, 1);
   // The same athlete twice: both refused.
   const reese = rows.filter((r) => r.firstName === 'Reese').map((r) => reasonsOf(plan, r.rowNumber));
-  assert.equal(reese.length, 2);
-  for (const m of reese) assert.match(m, /are the same athlete \(reese\); neither is written/);
+  assert.equal(reese.length, 3, 'Reese Whitfield, Reese W and Reese Q.');
+  for (const m of reese) assert.match(m, /rows 5 and 6 and 31 are the same athlete \(reese\); none of them is written/);
+  assert.match(find((r) => r.name === 'Reese Q.'), /initial "Q" for the surname, which is not the first letter of the athlete's surname/);
   // A released report that differs: refused, pull it back first.
   assert.match(find((r) => r.name === 'Jordan Whitfield' && r.ready), /already released and the sheet differs; pull it back first/);
   assert.equal(plan.notReady, 1);
@@ -154,7 +159,7 @@ test('a test family is refused unless --allow-test-family', async () => {
   assert.match(reasonsOf(refused, rowOf(rows, (r) => r.name === 'Sage P.')), /test family/);
   const allowed = buildPlan({ rows, lookups, stored: STORED(), allowTestFamily: true });
   assert.ok(allowed.held.some((h) => h.athlete.id === 'sage-parker'), 'a test family allowed is still held on the first name');
-  assert.ok(buildPlan({ rows, lookups, stored: STORED(), allowTestFamily: true, confirm: new Set(['sage-parker']) }).accepted.some((a) => a.athlete.id === 'sage-parker'));
+  assert.ok(buildPlan({ rows, lookups, stored: STORED(), allowTestFamily: true, confirm: new Set([SAGE_WORDS]) }).accepted.some((a) => a.athlete.id === 'sage-parker'));
   const athleteTest = { ...FAMILIES, 'sam.parker@example.com': { household: PARK, athletes: [{ id: 'sage-parker', name: 'Sage Parker', test: true }] } };
   assert.match(reasonsOf(buildPlan({ rows, lookups: await lookupsFor(rows, athleteTest), stored: STORED() }), rowOf(rows, (r) => r.name === 'Sage P.')), /test family/);
 });
@@ -195,7 +200,7 @@ test('the plan holds no rating, note or number, only names and counts', async ()
 });
 
 test('writes: hidden only, a released report is never in the list, importedAt is the server time, each under its read', async () => {
-  const { plan } = await fixturePlan({ confirm: new Set(['sage-parker', 'pia-moore']) });
+  const { plan } = await fixturePlan({ confirm: new Set([SAGE_WORDS, PIA_WORDS]) });
   const ctx = { docName: (c, id) => `${c}/${id}`, fsFields: (o) => o, updateTimes: new Map([['nico', null], ['sage-parker', '2026-11-30T10:00:00Z'], ['rae-moore', null], ['pia-moore', null]]) };
   const writes = buildReportWrites(plan.accepted, ctx);
   assert.deepEqual(writes.map((w) => w.athleteId).sort(), ['nico', 'pia-moore', 'rae-moore', 'sage-parker']);
@@ -274,7 +279,8 @@ test('nameGrade: the same whole name, capitals and extra spaces and surrounding 
 
 test('nameGrade: a different surname is refused; an initial (agreeing or not), a one-word cell and a record with no surname are held', () => {
   for (const cell of ['Sky Moon', 'Sky Fi']) assert.equal(nameGrade(cell, 'Sky Field').grade, 'refused', cell);
-  for (const cell of ['Sky F', 'Sky F.', 'SKY f.', 'Sky M', 'Sky M.', 'Sky', '  Sky ', 'Sky .']) assert.equal(nameGrade(cell, 'Sky Field').grade, 'held', cell);
+  for (const cell of ['Sky F', 'Sky F.', 'SKY f.', 'Sky', '  Sky ', 'Sky .']) assert.equal(nameGrade(cell, 'Sky Field').grade, 'held', cell);
+  for (const cell of ['Sky M', 'Sky M.']) assert.equal(nameGrade(cell, 'Sky Field').grade, 'refused', `${cell}: an initial that is not the first letter of the surname`);
   assert.equal(nameGrade('Sky Field', 'Sky').grade, 'held');
   assert.equal(nameGrade('Sky Field', '').grade, 'held');
 });
