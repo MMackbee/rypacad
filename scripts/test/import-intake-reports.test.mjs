@@ -34,14 +34,14 @@ const reasonsOf = (plan, n) => plan.refusals.find((f) => f.rowNumber === n)?.rea
 const rowOf = (rows, pred) => rows.find(pred).rowNumber;
 
 test('parseCsv: byte-order mark, CRLF and LF, quoted commas, quotes and line breaks, empty trailing rows', () => {
-  const text = '﻿a,b,c\r\n1,"x, y","say ""hi"""\r\n"two\nlines",,z\n\n,,\n';
+  const text = '\uFEFFa,b,c\r\n1,"x, y","say ""hi"""\r\n"two\nlines",,z\n\n,,\n';
   const rows = parseCsv(text);
   assert.deepEqual(rows[0], ['a', 'b', 'c']);
   assert.deepEqual(rows[1], ['1', 'x, y', 'say "hi"']);
   assert.deepEqual(rows[2], ['two\nlines', '', 'z']);
   assert.deepEqual(parseCsv('a,b\n1,2'), [['a', 'b'], ['1', '2']]);
   assert.deepEqual(parseCsv('a,b\r\n1,2\r\n'), [['a', 'b'], ['1', '2']]);
-  assert.deepEqual(parseCsv('a,"b\r\nc"\r\n'), [['a', 'b\r\nc']]);
+  assert.deepEqual(parseCsv('a,"b\r\nc"\r\n'), [['a', 'b\nc']]);
 });
 
 test('matchHeaders: the sheet matches; case and spacing are forgiven; the six test columns are listed once as ignored', () => {

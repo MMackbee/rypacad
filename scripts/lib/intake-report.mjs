@@ -12,7 +12,8 @@
  * is enforced here and a report is never written as released.
  */
 
-export { decodeUtf8, parseCsv } from './intake-csv.mjs';
+export { decodeUtf8, parseCsv, checkCells } from './intake-csv.mjs';
+export const noteColumns = (index) => ['notes.enjoyed', 'notes.swing', 'notes.coach'].map((k) => index[k]);
 
 export const REPORT_ID = '2026-27-intake';
 export const AREAS = ['a1', 'a2', 'a3', 'a4'];
@@ -127,7 +128,7 @@ export function readRows(records, index) {
   const rows = []; let blank = 0;
   const labelOf = (k) => (/^(rating|focus)\./.test(k) ? `${AREA_NAMES[Number(k.slice(-1)) - 1]} ${k.startsWith('focus') ? 'focus' : 'rating'}` : COLUMNS.find((c) => c.key === k).heading);
   const headingOf = new Map(Object.entries(index).map(([k, n]) => [n, labelOf(k)]));
-  const multi = new Set(['notes.enjoyed', 'notes.swing', 'notes.coach'].map((k) => index[k]));
+  const multi = new Set(noteColumns(index));
   records.slice(1).forEach((cells, i) => {
     if (isBlank(cells)) { blank++; return; }
     const get = (k) => (k in index ? String(cells[index[k]] ?? '') : '');
@@ -135,7 +136,7 @@ export function readRows(records, index) {
     const ready = READY_WORDS.has(get('ready').trim().toLowerCase());
     const name = get('name').replace(/\s+/g, ' ').trim();
     const email = get('email').trim().toLowerCase();
-    const r = { rowNumber: i + 2, ready, name, firstName: firstNameOf(name), email, errors, report: null };
+    const r = { rowNumber: i + 2, ready, name, firstName: firstNameOf(name), email, errors, report: null, short: !!cells.padded };
     if (ready) {
       // A control character in any cell refuses the row; one in its name or email also keeps it from being looked up.
       const mailable = new Set([...AREAS.map((a) => index[`focus.${a}`]), ...['notes.enjoyed', 'notes.swing', 'notes.coach', 'writtenBy'].map((k) => index[k])]);
@@ -317,7 +318,7 @@ export function buildPlan({ rows, lookups, stored, allowTestFamily = false }) {
       rowNumber: r.rowNumber, names: mentionedNames(r, names), firstNameOnly: firstOnly.has(r.rowNumber),
       recordNoSurname: firstOnly.get(r.rowNumber) ?? null, unchecked: middle.get(r.rowNumber) ?? [],
     })).filter((w) => w.names.length || w.firstNameOnly || w.unchecked.length);
-  return { accepted, unchanged, refusals, warnings, rowsRead: rows.length, notReady: rows.length - ready.length };
+  return { accepted, unchanged, refusals, warnings, rowsRead: rows.length, notReady: rows.length - ready.length, shortRows: rows.filter((r) => r.short && !r.ready).map((r) => r.rowNumber) };
 }
 
 /** Pure: the plan as text. Holds counts and names, never a rating, a note or a number. */
@@ -327,6 +328,8 @@ export function formatPlan(plan, { ignored = [], unknown = [], blank = 0 } = {})
   if (unknown.length) out.push(`Ignored (not in the import): ${unknown.join(', ')}`);
   out.unshift(`Data rows read: ${plan.rowsRead}. Check this against the number of rows in your sheet.`);
   out.push(`Rows read ${plan.rowsRead}${blank ? ` (${blank} empty rows skipped)` : ''}; not ready ${plan.notReady}.`);
+  const short = plan.shortRows ?? [];
+  if (short.length) out.push(`Rows with fewer cells than the header, read as not ready: ${short.length > 1 ? 'rows' : 'row'} ${short.length > 1 ? `${short.slice(0, -1).join(', ')} and ${short[short.length - 1]}` : short[0]}.`);
   const line = ({ row, athlete, kind }) => {
     const c = filledCount(row.report);
     return `  row ${row.rowNumber}  sheet "${row.name}"  athlete ${initialOf(athlete.name)}  ${kind === 'new' ? 'new' : kind === 'replace' ? 'replaces the unreleased report' : 'unchanged'}  (${c.ratings} ratings, ${c.focus} focus lines, ${c.notes} notes, ${c.numbers} numbers)`;
