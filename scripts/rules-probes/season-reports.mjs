@@ -239,6 +239,8 @@ async function pullBackCases(k) {
   expect('pull back: the owner with a rating changed refused',
     await commitAs(k.owner, [patchWrite(RP(), ID, { status: 'hidden', releasedAt: null, releasedBy: null, releasedRev: null, ratings: { a1: 1, a2: 1, a3: 1, a4: 1 } })]), 403);
   expect('pull back: the owner leaving releasedRev set refused', await commitAs(k.owner, [patchWrite(RP(), ID, { status: 'hidden', releasedAt: null, releasedBy: null })]), 403);
+  // Seed a released report again: the case before may have left it hidden, and this write must be refused for its releasedRev alone.
+  await released();
   expect('pull back: the owner with releasedRev set to another time refused', await commitAs(k.owner, [patchWrite(RP(), ID, { status: 'hidden', releasedAt: null, releasedBy: null, releasedRev: new Date('2026-12-01T00:00:00Z') })]), 403);
   expect('pull back: the owner', await pullBack(k.owner), 200);
   expect('pull back: the parent no longer reads it', await getAs(t.parent, `${RP()}/${ID}`), 403);
