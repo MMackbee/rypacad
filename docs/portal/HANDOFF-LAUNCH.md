@@ -152,8 +152,8 @@ when it was removed (card 41).
 | Healthcheck path | `/` |
 | Healthcheck timeout | `120` |
 | Restart policy | On failure |
-| Max retries | `3` (provisional: the owner's answer pending; 3 is what ran from the file) |
-| Overlap and draining | `30` and `30` (provisional: the owner's answer pending). If the Settings page has no field for them, they are the service variables `RAILWAY_DEPLOYMENT_OVERLAP_SECONDS` and `RAILWAY_DEPLOYMENT_DRAINING_SECONDS` |
+| Max retries | `3` (what ran from the file) |
+| Overlap and draining | `30` and `30`, in the Settings fields if the page offers them; otherwise the service variables `RAILWAY_DEPLOYMENT_OVERLAP_SECONDS` and `RAILWAY_DEPLOYMENT_DRAINING_SECONDS`, set in the same change set |
 | Watch paths | empty |
 | Pre-deploy command | empty |
 
