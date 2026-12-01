@@ -27,6 +27,7 @@ import { attendanceReadOnlyFor } from './data/specialists';
 import { CombineRoute, loadCombine } from './CombineRoutes';
 import { StaffAthleteRedirect } from './StaffFamilyRoutes';
 import { staffAthletePath } from './data/staffFamily';
+import { reportPath } from './data/seasonReport';
 import { AdminDoorRoute } from './DoorRoutes';
 import ResearchConfirmGate from './components/ResearchConfirmGate';
 
@@ -491,7 +492,8 @@ function AthletesRoute() {
   if (live && loading) return null;
   return (
     <AdminAthletes bare role={(live && user?.role) || 'owner'} onBack={() => navigate('/portal/admin')}
-      onOpenHousehold={(id) => navigate(`/portal/admin/households/${id}`)} />
+      onOpenHousehold={(id) => navigate(`/portal/admin/households/${id}`)}
+      onOpenReport={(id, name) => navigate(reportPath(id), { state: { name } })} />
   );
 }
 

@@ -7,6 +7,7 @@ import PaymentConfirming from '../components/PaymentConfirming';
 import WalkthroughOffer from '../components/WalkthroughOffer';
 import ConsentAthleteHomeLine from '../components/consent/ConsentAthleteHomeLine';
 import CombineCard from '../components/combine/CombineCard';
+import { ReportHomeCards } from '../components/report/ReportCards';
 import DoorCard from '../components/door/DoorCard';
 import EventCard from '../components/events/EventCard';
 import { useMyTokens } from '../hooks/billing';
@@ -172,6 +173,7 @@ export default function AthleteDashboard({
         ) : null}
         <ConsentAthleteHomeLine practice={practice} />
         <CombineCard practice={practice} to="/portal/combine" />
+        {selfManaged && !practice ? <ReportHomeCards self /> : null}
 
         {/*
           The contract card shows in the empty state too. Daily minutes are

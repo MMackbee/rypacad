@@ -156,6 +156,16 @@ export async function pullBackReport(athleteId, reportId = REPORT_ID) {
   bump(REPORT_KEY);
 }
 
+/** The signed-in login's own athlete ({ id, name } or null), for the self-managed adult's home. Off: nothing is read. */
+export function useOwnAthlete(enabled) {
+  const live = isLive();
+  const source = async () => {
+    const id = (await fetchCurrentUser()).athleteId ?? null;
+    return id ? { id, name: (await fetchAthlete(id).catch(() => null))?.name ?? null } : null;
+  };
+  return useSeedResource(!live && enabled ? { id: 'jordan', name: SEED_NAMES.jordan } : null, live && enabled ? { source, deps: ['ownAthlete'] } : undefined);
+}
+
 /** Whether the stored text is approved (the roster's Release all gate). Null while unknown. */
 export function useTextApproved(reportId = REPORT_ID) {
   const live = isLive();

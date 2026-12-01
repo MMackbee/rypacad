@@ -5,12 +5,15 @@ import BottomTabBar from '../components/BottomTabBar';
 import Field from '../components/Field';
 import PhoneFrame from '../components/PhoneFrame';
 import ParallaxTick from '../components/combine/ParallaxTick';
+import ReleaseAll from '../components/report/ReleaseAll';
+import { useTextApproved } from '../hooks/seasonReport';
+import { rosterLine, rosterReady } from '../data/seasonReport';
 import { BackLink, Body, Card, ErrorNotice, ScreenTitle } from '../components/Primitives';
 import { academyDateISO } from '../data/calendar';
 import { FITNESS_DOC_ID, INTAKE_DOC_ID, markWords } from '../data/combine';
 import {
-  COUNT_EMPTY, LOADING_COPY, LOAD_ERROR_TITLE, ROSTER_FILTERS, SCREEN_TITLE, SEARCH_PLACEHOLDER,
-  countLine, filterRows, markOf, missingMarks, rosterRows, searchRows, sortRows,
+  COUNT_EMPTY, LOADING_COPY, LOAD_ERROR_TITLE, REPORT_FILTER, ROSTER_FILTERS, SCREEN_TITLE, SEARCH_PLACEHOLDER,
+  countLine, filterRows, markFlags, markOf, missingMarks, rosterRows, searchRows, sortRows,
 } from '../data/athleteRoster';
 
 // A long name or family name wraps anywhere rather than pushing the row wider than a 320 px phone.
@@ -55,8 +58,11 @@ const familyLink = {
  * ops sees them read-only. The family's name opens the family page. The list
  * is read once per open (hooks/athleteRoster.js); a tick updates its row only.
  */
-export default function AdminAthletes({ bare = false, role = 'owner', onBack, onOpenHousehold }) {
+export default function AdminAthletes({ bare = false, role = 'owner', onBack, onOpenHousehold, onOpenReport }) {
   const { data, loading, error, retry, tick, undo } = useAthleteRoster();
+  const textApproved = useTextApproved();
+  // Reports released from this screen show as released at once (the roster reads once per open).
+  const [releasedNow, setReleasedNow] = useState({});
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
   // Rows ticked while this filter and search have been on: they stay (done, with their undo) until either changes.
@@ -76,7 +82,14 @@ export default function AdminAthletes({ bare = false, role = 'owner', onBack, on
     [athletes, households]
   );
   const marks = data?.marks;
-  const shown = filterRows(searchRows(rows, search), filter, marks, kept);
+  const reports = useMemo(() => {
+    if (!data?.reports) return undefined;
+    const now = { ...data.reports };
+    for (const [id, at] of Object.entries(releasedNow)) now[id] = { ...(now[id] ?? {}), status: 'released', releasedAt: at };
+    return now;
+  }, [data?.reports, releasedNow]);
+  const shown = filterRows(searchRows(rows, search), filter, marks, kept, reports);
+  const readyRows = rows.filter((r) => rosterReady(reports?.[r.athleteId], markFlags(marks, r.athleteId)));
   const canTick = data?.viewer?.role === 'owner';
   const missing = missingMarks(rows, marks);
   const ready = !loading && !error;
@@ -97,7 +110,7 @@ export default function AdminAthletes({ bare = false, role = 'owner', onBack, on
                 aria-label="Filter"
                 style={{ display: 'flex', flexWrap: 'nowrap', gap: 8, overflowX: 'auto', scrollbarWidth: 'none', margin: '10px -22px 0', padding: '0 22px' }}
               >
-                {ROSTER_FILTERS.map(([key, label]) => (
+                {[...ROSTER_FILTERS, REPORT_FILTER].map(([key, label]) => (
                   <button key={key} type="button" aria-pressed={filter === key} onClick={() => changeFilter(key)} style={chip(filter === key)}>
                     {label}
                   </button>
@@ -117,8 +130,14 @@ export default function AdminAthletes({ bare = false, role = 'owner', onBack, on
         ) : (
           <>
             <div role="status" style={{ font: `400 12px/1.55 ${font.body}`, color: color.textSecondary }}>
-              {countLine({ rows, shown, marks })}
+              {countLine({ rows, shown, marks, reports })}
             </div>
+            <ReleaseAll
+              ready={readyRows.map((r) => ({ athleteId: r.athleteId, householdId: r.householdId, name: r.name }))}
+              textApproved={textApproved}
+              owner={canTick}
+              onReleased={(ids) => setReleasedNow((o) => ({ ...o, ...Object.fromEntries(ids.map((id) => [id, new Date()])) }))}
+            />
             {shown.length === 0 ? (missing > 0 ? null : (
               <Body size={12} tone={color.textTertiary}>{COUNT_EMPTY}</Body>
             )) : (
@@ -127,6 +146,8 @@ export default function AdminAthletes({ bare = false, role = 'owner', onBack, on
                   key={row.athleteId}
                   row={row}
                   marks={marks}
+                  report={reports?.[row.athleteId]}
+                  onOpenReport={onOpenReport}
                   viewer={data.viewer}
                   canTick={canTick}
                   onTick={tickKeeping}
@@ -142,7 +163,7 @@ export default function AdminAthletes({ bare = false, role = 'owner', onBack, on
   );
 }
 
-function AthleteRow({ row, marks, viewer, canTick, onTick, onUndo, onOpenHousehold }) {
+function AthleteRow({ row, marks, report, onOpenReport, viewer, canTick, onTick, onUndo, onOpenHousehold }) {
   const { athleteId, name } = row;
   const markControl = (docId) => {
     const words = markWords(docId);
@@ -185,6 +206,15 @@ function AthleteRow({ row, marks, viewer, canTick, onTick, onUndo, onOpenHouseho
         {markControl(INTAKE_DOC_ID)}
         {markControl(FITNESS_DOC_ID)}
       </div>
+      {rosterLine(report, markFlags(marks, athleteId)) ? (
+        <div data-roster-report style={{ marginTop: 6 }}>
+          {onOpenReport ? (
+            <button type="button" onClick={() => onOpenReport(athleteId, name)} style={{ ...familyLink, margin: 0, padding: `${TAP_PAD}px 0` }}>{rosterLine(report, markFlags(marks, athleteId))}</button>
+          ) : (
+            <span style={{ font: `500 11px/${SMALL_LINE}px ${font.body}`, color: color.textSecondary, ...WRAP }}>{rosterLine(report, markFlags(marks, athleteId))}</span>
+          )}
+        </div>
+      ) : null}
     </Card>
   );
 }

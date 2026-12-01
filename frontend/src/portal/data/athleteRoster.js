@@ -10,6 +10,7 @@ import { billingStatusOf } from './billingCopy';
 import { FITNESS_DOC_ID, INTAKE_DOC_ID } from './combine';
 import { packageById } from './packages';
 import { withoutTestFamilies } from './testFamily';
+import { ROSTER as REPORT_COPY, rosterReady, rosterReleased } from './seasonReport';
 
 /* ------------------------------------------------------------------ copy -- */
 
@@ -32,7 +33,12 @@ export const ROSTER_FILTERS = [
   ['parallax', 'Parallax not done'],
   ['fitness', 'Fitness not done'],
 ];
+/** The fourth filter (hq card 42): hidden reports with both marks. */
+export const REPORT_FILTER = ['report', REPORT_COPY.filter];
 const FILTER_MARK = { parallax: PARALLAX_DONE_KEY, fitness: FITNESS_DONE_KEY };
+
+/** Both one-time marks of one athlete, as the report's release rule counts them (an unread mark is missing). */
+export const markFlags = (marks, athleteId) => ({ parallax: Boolean(markOf(marks, athleteId, PARALLAX_DONE_KEY)), fitness: Boolean(markOf(marks, athleteId, FITNESS_DONE_KEY)) });
 
 /* ------------------------------------------------------------------ rows -- */
 
@@ -113,7 +119,8 @@ export function markOf(marks, athleteId, docId) {
  * Set of athlete ids) are rows the owner ticked in this visit: they stay on
  * screen, in their place, until the filter or the search changes.
  */
-export function filterRows(rows, filter, marks, keep) {
+export function filterRows(rows, filter, marks, keep, reports) {
+  if (filter === REPORT_FILTER[0]) return (rows || []).filter((r) => rosterReady(reports?.[r.athleteId], markFlags(marks, r.athleteId)));
   const docId = FILTER_MARK[filter];
   if (!docId) return rows || [];
   return (rows || []).filter((r) => markOf(marks, r.athleteId, docId) === null || Boolean(keep && keep.has(r.athleteId)));
@@ -133,10 +140,11 @@ export function missingMarks(rows, marks) {
  * read. When some athletes' marks did not load the line ends '· 3 didn't
  * load' (counted over every row, not only those shown).
  */
-export function countLine({ rows, shown, marks }) {
+export function countLine({ rows, shown, marks, reports }) {
   const total = (rows || []).length;
   const head = (shown || []).length === total ? `${total} ${total === 1 ? 'athlete' : 'athletes'}` : `Showing ${(shown || []).length} of ${total}`;
   const missing = missingMarks(rows, marks);
   const tail = missing > 0 ? ` · ${missing} didn't load` : '';
-  return `${head} · Parallax ${doneCount(rows || [], marks, PARALLAX_DONE_KEY)} done · Fitness ${doneCount(rows || [], marks, FITNESS_DONE_KEY)} done${tail}`;
+  const reportTail = reports ? ` · Reports ${(rows || []).filter((r) => rosterReady(reports[r.athleteId], markFlags(marks, r.athleteId))).length} ready · ${(rows || []).filter((r) => rosterReleased(reports[r.athleteId])).length} released` : '';
+  return `${head} · Parallax ${doneCount(rows || [], marks, PARALLAX_DONE_KEY)} done · Fitness ${doneCount(rows || [], marks, FITNESS_DONE_KEY)} done${reportTail}${tail}`;
 }

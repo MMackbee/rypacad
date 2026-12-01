@@ -21,6 +21,7 @@ import { AlertGlyph, Body, Card, ErrorNotice, ScreenTitle } from '../components/
 import { useHousehold } from '../hooks';
 import { useFamilyConsents } from '../hooks/mentalConsent';
 import ConsentHomeCard from '../components/consent/ConsentHomeCard';
+import { ReportHomeCards } from '../components/report/ReportCards';
 import DoorCard from '../components/door/DoorCard';
 import EventCard from '../components/events/EventCard';
 import ConsentLine from '../components/consent/ConsentLine';
@@ -199,6 +200,7 @@ export default function ParentDashboard({
         <DoorCard practice={practice} />
         <EventCard practice={practice} />
         <ConsentHomeCard rows={consents.data?.rows} />
+        <ReportHomeCards athletes={children} />
         {children.map((child) => (
           <ChildCard
             key={child.id}
