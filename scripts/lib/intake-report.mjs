@@ -341,7 +341,7 @@ export function reportDocument(athleteId, report) {
     athleteId, reportId: REPORT_ID, status: 'hidden',
     ratings: { ...report.ratings }, focus: { ...report.focus }, notes: { ...report.notes },
     predictedSpeed: report.predictedSpeed, powerScore: report.powerScore, writtenBy: report.writtenBy,
-    releasedAt: null, releasedBy: null,
+    releasedAt: null, releasedBy: null, releasedRev: null,
   };
 }
 

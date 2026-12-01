@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
-  parseCsv, matchHeaders, readRows, lookupReadyRows, buildPlan, formatPlan, parseImportArgs, nameGrade, resolveFamily, unusedConfirmMessage,
+  parseCsv, matchHeaders, readRows, lookupReadyRows, buildPlan, formatPlan, parseImportArgs, nameGrade, resolveFamily, unusedConfirmMessage, reportDocument, buildReportWrites,
 } from '../lib/intake-report.mjs';
 
 const FIXTURE = fileURLToPath(new URL('../fixtures/intake-reports-sample.csv', import.meta.url));
@@ -204,4 +204,21 @@ test('item 3: --confirm may be given any number of times; --file and the flags s
   assert.match(parseImportArgs(['--file', 'a.csv', '--confirm', 'a/b']).error, /--confirm needs an athlete id/);
   assert.match(parseImportArgs(['--file', 'a.csv', '--file', 'b.csv']).error, /only once/);
   assert.equal(parseImportArgs(['--file', 'a.csv', '--yes', '--confirm', 'x']).yes, true);
+});
+
+test('item 9: a report is built with releasedRev empty, and never as released', () => {
+  const doc = reportDocument('lee-sky', { ratings: {}, focus: {}, notes: {}, predictedSpeed: null, powerScore: null, writtenBy: null });
+  assert.equal(doc.releasedRev, null);
+  assert.equal(doc.status, 'hidden');
+  assert.equal(doc.releasedAt, null);
+});
+
+test('item 9: replacing a hidden report writes a new importedAt (the server time) and leaves releasedRev empty; the write never says released', () => {
+  const accepted = [{ athlete: { id: 'lee-sky' }, row: { report: { ratings: { a1: 4 }, focus: {}, notes: {}, predictedSpeed: null, powerScore: null, writtenBy: null } }, kind: 'replace' }];
+  const [w] = buildReportWrites(accepted, { docName: (c, id) => `${c}/${id}`, fsFields: (o) => o, updateTimes: new Map([['lee-sky', '2026-11-30T10:00:00Z']]) });
+  assert.equal(w.write.update.fields.status, 'hidden');
+  assert.equal(w.write.update.fields.releasedRev, null);
+  assert.ok(!('importedAt' in w.write.update.fields), 'the time is the server\'s, not the script\'s');
+  assert.deepEqual(w.write.updateTransforms, [{ fieldPath: 'importedAt', setToServerValue: 'REQUEST_TIME' }]);
+  assert.deepEqual(w.write.currentDocument, { updateTime: '2026-11-30T10:00:00Z' });
 });

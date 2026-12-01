@@ -1086,9 +1086,11 @@ service cloud.firestore {
       // status 'hidden'; the owner releases it from the portal. Staff read any
       // report; a family reads it only once released. Nobody creates or
       // deletes from a browser. The owner's one update changes status,
-      // releasedAt and releasedBy and nothing else: release (both marks
-      // exist and reportTexts/{reportId} is approved) or pull back. Never
-      // named 'entries' or 'assessments'. Additive.
+      // releasedAt, releasedBy and releasedRev and nothing else: release (both
+      // marks exist, reportTexts/{reportId} is approved, and releasedRev is the
+      // report's own importedAt, so the owner releases the import he was shown,
+      // not a later one) or pull back (releasedRev back to null). Never named
+      // 'entries' or 'assessments'. Additive.
       match /seasonReports/{reportId} {
         // Who in a family may read a RELEASED report: a parent of the athlete's
         // household (a parent with no household is nobody's parent: without the
@@ -1109,9 +1111,10 @@ service cloud.firestore {
         }
         function srRelease() {
           let d = request.resource.data;
-          return srChanged().hasOnly(['status', 'releasedAt', 'releasedBy'])
+          return srChanged().hasOnly(['status', 'releasedAt', 'releasedBy', 'releasedRev'])
             && resource.data.status == 'hidden' && d.status == 'released'
             && d.releasedAt == request.time && d.releasedBy == request.auth.uid
+            && d.releasedRev is timestamp && d.releasedRev == resource.data.importedAt
             && exists(/databases/$(database)/documents/athletes/$(athleteId)/milestones/parallaxIntake)
             && exists(/databases/$(database)/documents/athletes/$(athleteId)/milestones/fitnessAssessment)
             && exists(/databases/$(database)/documents/reportTexts/$(reportId))
@@ -1119,9 +1122,9 @@ service cloud.firestore {
         }
         function srPullBack() {
           let d = request.resource.data;
-          return srChanged().hasOnly(['status', 'releasedAt', 'releasedBy'])
+          return srChanged().hasOnly(['status', 'releasedAt', 'releasedBy', 'releasedRev'])
             && resource.data.status == 'released' && d.status == 'hidden'
-            && d.releasedAt == null && d.releasedBy == null;
+            && d.releasedAt == null && d.releasedBy == null && d.releasedRev == null;
         }
         allow read: if signedIn() && (
           me().role in ['coach', 'mental', 'ops', 'owner']

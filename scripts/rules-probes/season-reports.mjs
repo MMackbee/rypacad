@@ -2,8 +2,9 @@
  * Intake reports (hq card 42, 2026-11-30): athletes/{id}/seasonReports/{reportId} and reportTexts/{reportId}.
  * Staff read every report; a family reads a RELEASED one only (a parent of the athlete's household, or the
  * athlete's own login when that login is the 18+ member who created their own household); a child's own login
- * never. Nobody creates or deletes from a browser. The owner's one update changes status, releasedAt and
- * releasedBy: release (both marks and an approved text exist) or pull back. reportTexts is read by staff always and
+ * never. Nobody creates or deletes from a browser. The owner's one update changes status, releasedAt,
+ * releasedBy and releasedRev: release (both marks and an approved text exist, and releasedRev is the report's own
+ * importedAt) or pull back (releasedRev back to null). reportTexts is read by staff always and
  * by any other account with a users document once the text is approved, and written by nobody. Run by scripts/verify-rules.mjs in both passes. It seeds and removes
  * everything it touches. Module scope holds constants and arrow helpers only (verify-rules.mjs imports this file
  * before its own body runs).
@@ -27,13 +28,15 @@ const MS = (a) => `athletes/${a}/milestones`;
 const tok = (u) => token(u, { email: `${u}@example.com`, email_verified: true });
 const getAs = (auth, path) => call('GET', '/' + path, null, auth).then((r) => r.status);
 const delAs = (auth, path) => call('DELETE', '/' + path, null, auth).then((r) => r.status);
+const IMPORTED = new Date('2026-11-30T15:00:00.000Z'); // the import time a seeded report carries; a release names exactly this moment
 const report = (a, status = 'hidden', extra = {}) => ({
   athleteId: a, reportId: ID, status,
   ratings: { a1: 4, a2: 3, a3: null, a4: 5 },
   focus: { a1: 'Sample focus', a2: null, a3: null, a4: 'Sample focus' },
   notes: { enjoyed: 'Sample note', swing: 'Sample note', coach: null },
   predictedSpeed: 91.5, powerScore: 412, writtenBy: 'Sample Writer',
-  importedAt: new Date(), releasedAt: status === 'released' ? new Date() : null, releasedBy: status === 'released' ? 'sr-owner' : null,
+  importedAt: IMPORTED, releasedAt: status === 'released' ? new Date() : null, releasedBy: status === 'released' ? 'sr-owner' : null,
+  releasedRev: status === 'released' ? IMPORTED : null,
   ...extra,
 });
 const text = (approved = true) => ({ title: 'SAMPLE TEXT: title', approved, areas: [], scale: 'SAMPLE TEXT: scale', updatedAt: new Date() });
@@ -41,11 +44,19 @@ const mark = (a, id) => seed(MS(a), id, { athleteId: a, at: new Date(), by: 'sr-
 const both = async (a) => { await mark(a, 'parallaxIntake'); await mark(a, 'fitnessAssessment'); };
 // A token's own uid, so a release names its caller as the portal does and a non-owner is refused by the owner test, not by releasedBy.
 const uidOf = (auth) => JSON.parse(Buffer.from(auth.split('.')[1], 'base64url').toString()).sub;
-// A release as the portal sends it: status and releasedBy (the caller's own uid) under the mask, releasedAt the server time.
-const release = (auth, a = 'ath-active', fields = {}, mask) => commitAs(auth,
-  [patchWrite(RP(a), ID, { status: 'released', releasedBy: uidOf(auth), ...fields }, mask ?? Object.keys({ status: 1, releasedBy: 1, ...fields }), ['releasedAt'])]);
+// The stored report's importedAt exactly as the emulator returns it (the REST timestamp string, to the microsecond).
+const storedRev = async (a = 'ath-active') => (await call('GET', `/${RP(a)}/${ID}`, null, 'owner')).body?.fields?.importedAt?.timestampValue;
+const OMIT = Symbol('no releasedRev');
+// A release as the portal sends it: status, releasedBy (the caller's own uid) and releasedRev under the mask, releasedAt the server time.
+// `rev` is the releasedRev's raw Firestore value: left out, it is the stored importedAt (the moment the owner was shown); OMIT sends none.
+const release = async (auth, a = 'ath-active', fields = {}, mask, rev) => {
+  const all = { status: 'released', releasedBy: uidOf(auth), ...fields };
+  const w = patchWrite(RP(a), ID, all, mask ?? [...Object.keys(all), ...(rev === OMIT ? [] : ['releasedRev'])], ['releasedAt']);
+  if (rev !== OMIT) w.update.fields.releasedRev = rev === undefined ? { timestampValue: await storedRev(a) } : rev;
+  return commitAs(auth, [w]);
+};
 const pullBack = (auth, a = 'ath-active') => commitAs(auth,
-  [patchWrite(RP(a), ID, { status: 'hidden', releasedAt: null, releasedBy: null })]);
+  [patchWrite(RP(a), ID, { status: 'hidden', releasedAt: null, releasedBy: null, releasedRev: null })]);
 const hidden = (a = 'ath-active') => seed(RP(a), ID, report(a));
 const released = (a = 'ath-active') => seed(RP(a), ID, report(a, 'released'));
 
@@ -163,7 +174,7 @@ async function releaseCases(k) {
   expect("release: refused with approved the string 'true'", await release(k.owner), 403);
   await seed('reportTexts', ID, text(true));
   expect('release: refused with a client releasedAt (a minute ago)',
-    await commitAs(k.owner, [patchWrite(RP(), ID, { status: 'released', releasedBy: 'sr-owner', releasedAt: new Date(Date.now() - 60000) })]), 403);
+    await commitAs(k.owner, [patchWrite(RP(), ID, { status: 'released', releasedBy: 'sr-owner', releasedAt: new Date(Date.now() - 60000), releasedRev: IMPORTED })]), 403);
   expect('release: refused with a releasedBy that is not the caller', await release(k.owner, 'ath-active', { releasedBy: 'sr-coach2' }), 403);
   expect('release: refused with a rating changed in the same write', await release(k.owner, 'ath-active', { ratings: { a1: 5, a2: 3, a3: null, a4: 5 } }), 403);
   expect('release: refused with a note changed in the same write', await release(k.owner, 'ath-active', { notes: { enjoyed: 'Changed', swing: 'Sample note', coach: null } }), 403);
@@ -179,6 +190,41 @@ async function releaseCases(k) {
     await hidden();
     return commitAs(k.owner, [patchWrite(RP(), ID, { powerScore: 999 })]);
   })(), 403);
+  await revisionCases(k);
+}
+
+// A release is bound to the report the owner was shown: it carries that report's importedAt as releasedRev (hq card 42, 2026-12-01).
+async function revisionCases(k) {
+  const doc = `${RP()}/${ID}`;
+  await both('ath-active');
+  await seed('reportTexts', ID, text(true));
+  const oldRev = IMPORTED.toISOString();
+  // The report is imported again after the owner opened it: its importedAt moves on, and a release of the old one is refused.
+  await seed(RP(), ID, report('ath-active', 'hidden', { importedAt: new Date('2026-11-30T16:00:00.000Z') }));
+  expect('revision: a release carrying an older importedAt (the report was imported again) refused', await release(k.owner, 'ath-active', {}, undefined, { timestampValue: oldRev }), 403);
+  expect('revision: a release carrying a later moment than the stored importedAt refused', await release(k.owner, 'ath-active', {}, undefined, { timestampValue: '2026-11-30T17:00:00.000Z' }), 403);
+  expect('revision: the report is still hidden after the refusals', await getAs(t.parent, doc), 403);
+  expect('revision: a release carrying the stored importedAt succeeds', await release(k.owner), 200);
+  expect('revision: a released report carries releasedRev equal to its importedAt', (await call('GET', '/' + doc, null, 'owner')).body?.fields?.releasedRev?.timestampValue, '2026-11-30T16:00:00Z');
+  // The field is required, and it must be a timestamp.
+  for (const [label, rev] of [['no releasedRev', OMIT], ['a null releasedRev', { nullValue: null }], ['a string releasedRev', { stringValue: IMPORTED.toISOString() }],
+    ['an integer releasedRev', { integerValue: '1' }], ['a map releasedRev', { mapValue: { fields: {} } }]]) {
+    await hidden();
+    expect(`revision: a release with ${label} refused`, await release(k.owner, 'ath-active', {}, undefined, rev), 403);
+  }
+  // A stored report with no importedAt at all cannot be released.
+  await seed(RP(), ID, report('ath-active', 'hidden', { importedAt: null }));
+  expect('revision: a release of a report with a null importedAt refused', await release(k.owner, 'ath-active', {}, undefined, { nullValue: null }), 403);
+  // A time the server set (to the microsecond), read back and sent back unchanged, compares equal.
+  await seed(RP(), ID, report('ath-active', 'hidden'));
+  const stamp = await commitAs('owner', [patchWrite(RP(), ID, {}, [], ['importedAt'])]);
+  expect('revision: the server time set by a write (as the import writes importedAt) is stored', stamp, 200);
+  expect('revision: a release carrying that server time read back unchanged succeeds', await release(k.owner), 200);
+  // Pulled back, then released again: the same report releases again, and the field follows.
+  expect('revision: pulled back clears releasedRev', await pullBack(k.owner), 200);
+  expect('revision: releasedRev is null after the pull back', (await call('GET', '/' + doc, null, 'owner')).body?.fields?.releasedRev?.nullValue, null);
+  expect('revision: released again with the same importedAt succeeds', await release(k.owner), 200);
+  await hidden();
 }
 
 async function pullBackCases(k) {
@@ -188,13 +234,18 @@ async function pullBackCases(k) {
     expect(`pull back: ${who} refused`, await pullBack(auth), 403);
   }
   await released();
-  expect('pull back: the owner with a field left set refused', await commitAs(k.owner, [patchWrite(RP(), ID, { status: 'hidden', releasedAt: null })]), 403);
-  expect('pull back: the owner with releasedBy still set refused', await commitAs(k.owner, [patchWrite(RP(), ID, { status: 'hidden', releasedAt: null, releasedBy: 'sr-owner' })]), 403);
+  expect('pull back: the owner with a field left set refused', await commitAs(k.owner, [patchWrite(RP(), ID, { status: 'hidden', releasedAt: null, releasedRev: null })]), 403);
+  expect('pull back: the owner with releasedBy still set refused', await commitAs(k.owner, [patchWrite(RP(), ID, { status: 'hidden', releasedAt: null, releasedBy: 'sr-owner', releasedRev: null })]), 403);
   expect('pull back: the owner with a rating changed refused',
-    await commitAs(k.owner, [patchWrite(RP(), ID, { status: 'hidden', releasedAt: null, releasedBy: null, ratings: { a1: 1, a2: 1, a3: 1, a4: 1 } })]), 403);
+    await commitAs(k.owner, [patchWrite(RP(), ID, { status: 'hidden', releasedAt: null, releasedBy: null, releasedRev: null, ratings: { a1: 1, a2: 1, a3: 1, a4: 1 } })]), 403);
+  expect('pull back: the owner leaving releasedRev set refused', await commitAs(k.owner, [patchWrite(RP(), ID, { status: 'hidden', releasedAt: null, releasedBy: null })]), 403);
+  expect('pull back: the owner with releasedRev set to another time refused', await commitAs(k.owner, [patchWrite(RP(), ID, { status: 'hidden', releasedAt: null, releasedBy: null, releasedRev: new Date('2026-12-01T00:00:00Z') })]), 403);
   expect('pull back: the owner', await pullBack(k.owner), 200);
   expect('pull back: the parent no longer reads it', await getAs(t.parent, `${RP()}/${ID}`), 403);
   expect('pull back: pulling back a hidden report refused', await pullBack(k.owner), 403);
+  // A report released before releasedRev existed (no such field) can still be pulled back, and the pull back writes it as null.
+  await seed(RP(), ID, (({ releasedRev, ...rest }) => rest)(report('ath-active', 'released')));
+  expect('pull back: a released report with no releasedRev field is pulled back', await pullBack(k.owner), 200);
 }
 
 async function textCases(k) {
