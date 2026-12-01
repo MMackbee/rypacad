@@ -36,7 +36,7 @@ test('limits: each at its cap passes and one over is refused', () => {
 
 test('required blocks, optional blocks, exactly four areas', () => {
   for (const k of ['title', 'scale']) { const t = clone(); delete t[k]; assert.match(errs(t), new RegExp(`${k} is required`)); }
-  for (const k of ['intro', 'numbers', 'closing']) { const t = clone(); delete t[k]; assert.deepEqual(validateText(t).errors, [], k); }
+  for (const k of ['intro', 'numbers', 'closing']) { const t = clone(); delete t[k]; if (k === 'numbers') delete t.numbersTitle; assert.deepEqual(validateText(t).errors, [], k); }
   for (const n of [0, 3, 5]) { const t = clone(); t.areas = t.areas.concat(t.areas).slice(0, n); assert.match(errs(t), /exactly four/); }
   const noBody = clone(); delete noBody.areas[3].body;
   assert.match(errs(noBody), /area 4 body is required/);
@@ -69,7 +69,7 @@ test('unknown fields are refused, approval cannot ride in the file, control char
 
 test('formatText prints the text block by block, links included', () => {
   const out = formatText(validateText(SAMPLE).text);
-  for (const needle of ['TITLE', 'OPENING', 'AREA 1: SAMPLE TEXT: area 1 title', 'AREA 4:', 'RATING SCALE', 'NOTE ON THE TWO NUMBERS', 'CLOSING', 'Link: SAMPLE TEXT: link label -> https://example.com/sample']) {
+  for (const needle of ['TITLE', 'OPENING', 'AREA 1 (scientist): SAMPLE TEXT: area 1 title', 'AREA 4 (artist, end-of-year, no rating):', 'RATING SCALE', 'NOTE ON THE TWO NUMBERS', 'CLOSING', 'Link: SAMPLE TEXT: link label -> https://example.com/sample']) {
     assert.ok(out.includes(needle), needle);
   }
   assert.ok(out.indexOf('AREA 1') < out.indexOf('AREA 2') && out.indexOf('AREA 4') < out.indexOf('RATING SCALE'));
@@ -87,7 +87,7 @@ test('decideText: write, refuse over approved text, replace approved, approve', 
   assert.match(replaced.message, /families with a released report see the new wording at once/);
   assert.equal(decideText({ mode: 'approve', stored: null }).action, 'refuse');
   assert.equal(decideText({ mode: 'approve', stored: { approved: true } }).action, 'none');
-  const ok = decideText({ mode: 'approve', stored: { approved: false } });
+  const ok = decideText({ mode: 'approve', stored: { ...validateText(SAMPLE).text, approved: false } });
   assert.deepEqual([ok.action, ok.approved], ['approve', true]);
 });
 

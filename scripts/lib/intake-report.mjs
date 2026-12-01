@@ -13,12 +13,12 @@
  */
 
 import { visible } from './intake-csv.mjs';
-import { CTRL_NOTE, len } from './intake-text.mjs';
+import { CTRL_NOTE, END_OF_YEAR_AREAS, len } from './intake-text.mjs';
 import { confirmWords, familySurname, lookupRow, nameAdvice, nameGrade, wordsOf } from './intake-match.mjs';
 
 export { comparableWords, confirmCode, confirmWords, familySurname, lookupRow, nameAdvice, nameGrade, parseConfirmFile, pickAthlete, surnameOfName, qualifyAccount, resolveFamily, usersForEmail, wordsOf } from './intake-match.mjs';
 
-export { TEXT_LIMITS, decideText, formatText, validateText } from './intake-text.mjs';
+export { AREA_ORDER, END_OF_YEAR_AREAS, LEAD_IN, TEXT_LIMITS, decideText, formatText, validateText } from './intake-text.mjs';
 export { decodeUtf8, parseCsv, checkCells, visible } from './intake-csv.mjs';
 export const noteColumns = (index) => ['notes.enjoyed', 'notes.swing', 'notes.coach'].map((k) => index[k]);
 /** Pure: refuses the whole file when a row the reader padded (it had fewer cells than the header) reads as ready. @param {object[]} rows from readRows */
@@ -29,13 +29,6 @@ export function checkPadded(rows) {
 
 export const REPORT_ID = '2026-27-intake';
 export const AREAS = ['a1', 'a2', 'a3', 'a4'];
-/**
- * Areas the report leaves unrated at intake: Warrior and Artist are end-of-year metrics, so a rating or focus typed into
- * their cells is refused. Pins (change one, change both): the same list is END_OF_YEAR_AREAS in the portal's
- * frontend/src/portal/data/seasonReport.js (a test compares the two). Areas are matched to the text file's areas by
- * position: Scientist, Engineer, Warrior, Artist.
- */
-export const END_OF_YEAR_AREAS = ['a3', 'a4'];
 
 /** Every limit in one place: each is a one-line change. */
 export const LIMITS = {
