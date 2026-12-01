@@ -3826,8 +3826,11 @@ Rules: the `seasonReports` block under `athletes`; probe:
 
 The academy's fixed wording: `title` (80), `intro` (optional, 1500), `areas`
 (exactly four of `title` 60, `body` 2000, optional `linkLabel` 80 and
-`linkUrl`, which must start with `https://`), `scale` (800), `numbersTitle`
-(optional, 80: the heading of the note on the two numbers), `numbers` (optional,
+`linkUrl`, which must start with `https://`, and `area`, which names the area:
+`scientist`, `engineer`, `warrior`, `artist`, in that order, so position never
+decides; the page ignores it), `scale` (800), `numbersTitle`
+(optional, 80, one visible line: the heading of the note on the two numbers; given
+only with `numbers`), `numbers` (optional,
 1500), `closing` (optional, 2000), `approved` (bool), `updatedAt`.
 Plain text; a blank line starts a paragraph. In the numbers note alone, a
 paragraph that begins with `**phrase**` shows the phrase in bold. Staff (coach, mental, ops, owner,
@@ -3846,7 +3849,10 @@ cannot be released; with no usable text at all they see marked stand-in text.
   validates and prints the text, stores it with `approved: false`; refuses over
   approved text unless `--replace-approved` (then families with a released
   report see the new wording at once). `--approve [--prod] [--yes]` approves the
-  stored text. Sample: `scripts/fixtures/report-text-sample.json`.
+  stored text, and refuses if the stored areas do not name themselves in order (load
+  the file again). The plan prints each area as `AREA 3 (warrior, end-of-year, no
+  rating)` and, under the note, the phrases that will be bold (`Bold: ...`) and any
+  `**` shown as written. Sample: `scripts/fixtures/report-text-sample.json`.
 - `scripts/import-intake-reports.mjs --file <csv> [--prod] [--allow-test-family] [--yes]`
   [--confirm <athleteId>:<code>]... [--confirm-file <path>] reads the sheet's CSV export; a child is found by the
   parent's sign-in email and the first word of the `Name` cell. Only an account
@@ -3998,4 +4004,7 @@ comes after that look.
   the rules' release check on `reportTexts/{reportId}`.
 - `END_OF_YEAR_AREAS` (`['a3', 'a4']`, Warrior and Artist) in `scripts/lib/intake-report.mjs`
   and in `data/seasonReport.js`; a scripts test reads the second file and fails if the two differ.
-  Areas stay matched to the text file's areas by position.
+  Each area of the text file names itself (`AREA_ORDER` in `scripts/lib/intake-text.mjs`, where
+  `END_OF_YEAR_AREAS` now lives and is re-exported from `intake-report.mjs`).
+- `LEAD_IN` (the bold lead-in pattern) in `scripts/lib/intake-text.mjs` and in
+  `components/report/ReportParts.js`; a scripts test reads the second file and fails if the two differ.
