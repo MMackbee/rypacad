@@ -95,7 +95,7 @@ test('a control character in the Name cell or the email cell refuses the row, an
   assert.equal(lookups.size, 0);
 });
 
-test('a control character in any other cell of a ready row refuses it; line breaks and tabs stay fine in a note; a row not ready is not read', () => {
+test('a control character in any other cell of a ready row refuses it; a tab stays fine in a note; a row not ready is not read', () => {
   const index = matchHeaders(HEADER).index;
   const errs = (extra) => readRows(parseCsv(csv([goodRow('Sage Parker', 'a@example.com', extra)])), index).rows[0].errors.join(';');
   assert.match(errs({ 'Scientist Focus': `a${ESC}b` }), /Scientist focus holds a control character/);
@@ -104,7 +104,7 @@ test('a control character in any other cell of a ready row refuses it; line brea
   assert.match(errs({ 'Coach Notes': 'x\u009by' }), /Coach Notes holds a control character/);
   assert.match(errs({ 'Coach Notes': 'Ann\u202eBo' }), /Coach Notes holds a control character/);
   assert.match(errs({ 'Scientist Focus': 'a\u2067b' }), /Scientist focus holds a control character/);
-  assert.equal(errs({ 'What We Enjoyed': 'line one\n\tline two\r\nline three' }), '');
+  assert.equal(errs({ 'What We Enjoyed': 'line one\tline two' }), '');
   assert.equal(readRows(parseCsv(csv([goodRow('Sage Parker', 'a@example.com', { Ready: '', 'Scientist Focus': `a${ESC}b` })])), index).rows[0].errors.length, 0);
 });
 

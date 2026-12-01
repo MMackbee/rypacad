@@ -62,7 +62,7 @@ export const IGNORED_HEADINGS = ['Top Right (kg)', 'Top Left (kg)', 'Avg Top Gri
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const READY_WORDS = new Set(['yes', 'y', 'true', 'x']);
-// Control characters (C0, DEL, C1), the line and paragraph separators, the direction marks, overrides and isolates. A note may hold line breaks and tabs; no other cell may.
+// Control characters (C0, DEL, C1), the line and paragraph separators, the direction marks, overrides and isolates. A note may hold tabs; no other cell may. (The sheet's cells never hold a line break: checkCells refuses the file first. CTRL_NOTE also checks the text file of set-report-text, where a line break is fine.)
 const CTRL_ANY = /[\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069]/u;
 const CTRL_NOTE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u061C\u200E\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069]/u;
 const HAS_EMAIL = /[^\s@]+@[^\s@]+\.[^\s@]+/u;
@@ -114,8 +114,8 @@ function parseRating(raw, label, errors) {
   if (!(n >= LIMITS.ratingMin && n <= LIMITS.ratingMax)) { errors.push(`${label} is not a whole number from ${LIMITS.ratingMin} to ${LIMITS.ratingMax}`); return null; }
   return n;
 }
-function parseText(raw, max, label, errors, { multiline }) { // control characters are refused for the whole row, in readRows
-  const s = (multiline ? raw.replace(/\r\n?/g, '\n') : raw).trim();
+function parseText(raw, max, label, errors) { // control characters are refused for the whole row, in readRows
+  const s = raw.trim();
   if (s === '') return null;
   if (len(s) > max) errors.push(`${label} is ${len(s)} characters; the limit is ${max}`);
   return s;
@@ -157,18 +157,18 @@ export function readRows(records, index) {
       const ratings = {}; const focus = {};
       AREAS.forEach((a, n) => {
         ratings[a] = parseRating(get(`rating.${a}`), `${AREA_NAMES[n]} rating`, errors);
-        focus[a] = parseText(get(`focus.${a}`), LIMITS.focusMax, `${AREA_NAMES[n]} focus`, errors, { multiline: false });
+        focus[a] = parseText(get(`focus.${a}`), LIMITS.focusMax, `${AREA_NAMES[n]} focus`, errors);
       });
       const notes = {
-        enjoyed: parseText(get('notes.enjoyed'), LIMITS.noteMax, 'What We Enjoyed', errors, { multiline: true }),
-        swing: parseText(get('notes.swing'), LIMITS.noteMax, 'Parallax & Swing Comment', errors, { multiline: true }),
-        coach: parseText(get('notes.coach'), LIMITS.noteMax, 'Coach Notes', errors, { multiline: true }),
+        enjoyed: parseText(get('notes.enjoyed'), LIMITS.noteMax, 'What We Enjoyed', errors),
+        swing: parseText(get('notes.swing'), LIMITS.noteMax, 'Parallax & Swing Comment', errors),
+        coach: parseText(get('notes.coach'), LIMITS.noteMax, 'Coach Notes', errors),
       };
       const report = {
         ratings, focus, notes,
         predictedSpeed: parseNumber(get('predictedSpeed'), LIMITS.speedMin, LIMITS.speedMax, 'Predicted CHS', errors),
         powerScore: parseNumber(get('powerScore'), LIMITS.powerMin, LIMITS.powerMax, 'Power Score', errors),
-        writtenBy: parseText(get('writtenBy'), LIMITS.writerMax, 'Written by', errors, { multiline: false }),
+        writtenBy: parseText(get('writtenBy'), LIMITS.writerMax, 'Written by', errors),
       };
       if (!errors.length && filledCount(report).total === 0) errors.push('the row has nothing written at all');
       r.report = report;

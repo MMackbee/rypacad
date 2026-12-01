@@ -62,7 +62,7 @@ test('the sample sheet reads the same with every line ending turned to CRLF, to 
   for (const eol of ['\r\n', '\n', '\r']) assert.equal(refusal(withEol(SAMPLE_TEXT, eol)), null, JSON.stringify(eol));
 });
 
-// ---- fixes 2 and 3: a line break only in a note; a note's later line never holds another row's start ---------------
+// ---- fixes 2 and 3: a quote typed in one row and closed in another refuses the file; a line break in any cell refuses it ----
 
 const ROW_A = (email) => `Nico Madeup,,,,,,,,,1,MADEUP Nico focus,1,,1,,1,,MADEUP Nico enjoyed,,"Nico coach note starts here,${email},yes`;
 const ROW_B = (name, email) => `${name},,,,,,,,,5,MADEUP private focus,5,,5,,5,,MADEUP enjoyed,,Reese grew 2",${email},yes`;
@@ -110,19 +110,17 @@ test('an opening quote typed in any column of the sample layout, closed in the n
   assert.equal(checked, HEADER.length ** 2);
 });
 
-test('a line break in any cell that is not a note refuses the file, naming the row and the column heading', () => {
+test('a line break in any cell, a note included, refuses the file, naming the row and the column heading', () => {
   const header = [...HEADER.slice(0, -1), 'Mystery', '', 'Ready'];
-  const notes = new Set(NOTES);
   let checked = 0;
   header.forEach((h, n) => {
-    if (notes.has(h)) return;
     const cells = header.map(() => 'x'); cells[n] = 'line one\nline two';
     const text = raw(header, [header.map(() => 'x'), cells.map((c) => (c.includes('\n') ? `"${c}"` : c))]);
     const why = refusal(text);
     assert.match(why, new RegExp(`^a cell must be one line\\. Row 3 "${(h || `Column ${n + 1}`).replace(/[()]/g, '\\$&')}"`), `column ${n}`);
     checked++;
   });
-  assert.equal(checked, header.length - 3);
+  assert.equal(checked, header.length);
   assert.match(runScript('name-break.csv', `${HEADER.join(',')}\n"Sage\nParker",${HEADER.slice(1).map(() => '').join(',')}\n`).stderr, /Nothing was read.*refused whole.*Row 2 "Name"/s);
 });
 

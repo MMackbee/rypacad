@@ -3846,7 +3846,8 @@ cannot be released; with no usable text at all they see marked stand-in text.
   paragraph: every line of the file is one row, and a quote typed in one row can
   never take in another. A file with a line break in any cell is refused whole
   before any row is read, and the refusal lists every such cell in one go (its
-  row number, the cell's heading and the row's `Name` cell), so the coach can
+  sheet row (the header is row 1, whatever lines a row took), the cell's heading
+  and the row's `Name` cell), so the coach can
   fix them all in one pass; a quote never closed is its own refusal naming the
   row where it opened. A file of more than 2,000 data rows or 5 MB is refused
   before its rows are read. `Ready` must be the last column of the sheet: a sheet
