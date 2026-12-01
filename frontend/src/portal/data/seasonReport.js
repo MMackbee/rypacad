@@ -23,6 +23,10 @@ export const ratingWords = (n) => (Number.isInteger(n) && n >= 1 && n <= RATING_
 /** What a family reads when there is nothing to show. */
 export const FAMILY_NOT_AVAILABLE = 'This report is not available yet.';
 export const FAMILY_PREPARING = 'This report is being prepared. Please check back soon.';
+/** The heading above the family's "not available" and "being prepared" lines (round 4). */
+export const FAMILY_HEADING = 'Intake report';
+/** The label that begins a focus line in the summary (round 4). */
+export const SUMMARY_FOCUS = 'Focus:';
 export const LOAD_ERROR = "This report didn't load. Check your connection and try again.";
 
 /** Staff lines. */
@@ -44,6 +48,7 @@ export const CONTROL = {
   release: 'Release to the family', pullBack: 'Pull back', yes: 'Yes', cancel: 'Cancel',
   confirmRelease: 'Release this report? The family is emailed.',
   confirmPullBack: 'Pull this report back? The family will no longer see it.',
+  released: 'Released.', pulledBack: 'Pulled back.',
   failed: 'That did not save. Check your connection and try again.',
 };
 
@@ -54,7 +59,8 @@ export const CARD = { open: 'Open report', staffTitle: 'Intake report', title: (
 export const ROSTER = {
   ready: 'Hidden · ready to release', waiting: (what) => `Hidden · waiting on ${what}`, released: (dateLabel) => `Released ${dateLabel}`,
   filter: 'Report ready', all: (n) => `Release all ready (${n})`, confirmAll: (n) => `Release ${n} reports? Each family is emailed.`,
-  progress: (i, n) => `Released ${i} of ${n}`, textNotApproved: "Release all is off: the academy's text is not approved.",
+  progress: (i, n) => `Released ${i} of ${n}`, done: (i, n) => `Done. Released ${i} of ${n}.`,
+  reportLabel: (name, line) => `Intake report, ${name}: ${line}`, textNotApproved: "Release all is off: the academy's text is not approved.",
 };
 
 const STAND = 'STAND-IN TEXT:';

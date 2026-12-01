@@ -98,14 +98,15 @@ test('each number shows only when present', async () => {
 test('a family with no report sees one line and nothing else', async () => {
   mockState.value = view({ report: null });
   const r = await mount();
-  expect(r.text().replace(/^9:41/, '')).toBe('‹ BackThis report is not available yet.');
+  expect(r.text().replace(/^9:41/, '')).toBe('‹ BackIntake reportThis report is not available yet.');
+  expect(r.container.querySelector('h1').textContent).toBe('Intake report');
   await r.unmount();
 });
 
 test('a family never sees a hidden report, even one the read returned', async () => {
   mockState.value = view({ report: { ...REPORT, status: 'hidden' } });
   const r = await mount();
-  expect(r.text().replace(/^9:41/, '')).toBe('‹ BackThis report is not available yet.');
+  expect(r.text().replace(/^9:41/, '')).toBe('‹ BackIntake reportThis report is not available yet.');
   expect(r.text()).not.toContain('Sample');
   await r.unmount();
 });
@@ -114,7 +115,7 @@ test('a family with no approved text sees one neutral line: no report content, n
   for (const text of [null, { ...TEXT, approved: false }]) {
     mockState.value = view({ text });
     const r = await mount();
-    expect(r.text().replace(/^9:41/, '')).toBe('‹ BackThis report is being prepared. Please check back soon.');
+    expect(r.text().replace(/^9:41/, '')).toBe('‹ BackIntake reportThis report is being prepared. Please check back soon.');
     await r.unmount();
   }
 });
@@ -124,7 +125,7 @@ test('a stored text with the wrong shape is "not usable", never an error: three 
   for (const areas of shapes) {
     mockState.value = view({ text: { ...TEXT, areas } });
     const family = await mount();
-    expect(family.text().replace(/^9:41/, '')).toBe('‹ BackThis report is being prepared. Please check back soon.');
+    expect(family.text().replace(/^9:41/, '')).toBe('‹ BackIntake reportThis report is being prepared. Please check back soon.');
     await family.unmount();
     mockState.value = view({ text: { ...TEXT, areas }, viewer: { uid: 'o', role: 'ops' }, staff: true });
     const staff = await mount();
@@ -214,4 +215,57 @@ test('worst case: long unbroken text wraps at phone width (every text column has
   const link = r.container.querySelector('a');
   expect(parseInt(getComputedStyle(link).minHeight, 10)).toBeGreaterThanOrEqual(44);
   await r.unmount();
+});
+
+const OWNER = { viewer: { uid: 'o', role: 'owner' }, staff: true };
+const HIDDEN_REPORT = { ...REPORT, status: 'hidden', releasedAt: null };
+
+test('round 4, finding 1: for staff the state line is 16 px and sticky under the page top, in the surface and text tokens; a family has no such line', async () => {
+  for (const [over, words] of [[{ ...OWNER, report: HIDDEN_REPORT, marks: { parallax: true, fitness: true } }, 'Hidden: families cannot see this report.'], [{ ...OWNER }, 'Released Dec 2.']]) {
+    mockState.value = view(over);
+    const r = await mount();
+    const line = [...r.container.querySelectorAll('div')].find((d) => d.textContent === words && d.children.length === 0);
+    expect(line.style.position).toBe('sticky');
+    expect(line.style.top).toBe('0px');
+    expect(line.style.fontSize).toBe('16px');
+    expect(line.style.background).toBeTruthy();
+    expect(line.hasAttribute('data-report-state')).toBe(true);
+    await r.unmount();
+  }
+  mockState.value = view();
+  const fam = await mount();
+  expect(fam.container.querySelector('[data-report-state]')).toBeNull();
+  await fam.unmount();
+});
+
+test('round 4, finding 10: as the owner with the text not approved the page says so once; the release area lists only the other reasons', async () => {
+  mockState.value = view({ ...OWNER, report: HIDDEN_REPORT, text: null, marks: { parallax: true, fitness: true } });
+  const a = await mount();
+  expect(a.text().split("The academy's text is not loaded or not approved.").length - 1).toBe(1);
+  expect(a.text()).not.toContain("The academy's text is not approved");
+  expect(a.container.querySelector('[role="note"]')).toBeNull();
+  expect(buttons(a.container)).toEqual(['‹ Back']);
+  await a.unmount();
+  mockState.value = view({ ...OWNER, report: HIDDEN_REPORT, text: null, marks: { parallax: false, fitness: true } });
+  const b = await mount();
+  expect(b.container.querySelector('[role="note"]').textContent).toBe('Parallax mark missing');
+  await b.unmount();
+});
+
+test('round 4, finding 11: a release or pull back is acknowledged by a result line that takes focus', async () => {
+  mockState.value = view({ ...OWNER, report: HIDDEN_REPORT, marks: { parallax: true, fitness: true } });
+  const r = await mount();
+  await click(r.container, 'Release to the family');
+  expect(document.activeElement.textContent).toBe('Cancel');
+  await click(r.container, 'Yes');
+  const line = [...r.container.querySelectorAll('[role="status"]')].find((n) => n.textContent === 'Released.');
+  expect(line).toBeTruthy();
+  expect(document.activeElement).toBe(line);
+  await r.unmount();
+  mockState.value = view({ ...OWNER, marks: { parallax: true, fitness: true } });
+  const p = await mount();
+  await click(p.container, 'Pull back');
+  await click(p.container, 'Yes');
+  expect(document.activeElement.textContent).toBe('Pulled back.');
+  await p.unmount();
 });

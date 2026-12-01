@@ -42,6 +42,9 @@ export async function readReport(athleteId, reportId, staff) {
     const found = snap.docs.find((d) => d.id === reportId);
     return found ? { id: found.id, ...found.data() } : null;
   } catch (err) {
+    // A family read the rules refuse (another family's address) is "no report", not a failed connection. Staff are
+    // allowed every read, so a refusal for staff stays an error.
+    if (!staff && err && err.code === 'permission-denied') return null;
     throw wrap(err, 'readReport');
   }
 }
@@ -61,6 +64,20 @@ export async function readMarks(athleteId) {
   const has = (id) => getDoc(doc(db, 'athletes', athleteId, 'milestones', id)).then((s) => s.exists(), () => false);
   const [parallax, fitness] = await Promise.all([has('parallaxIntake'), has('fitnessAssessment')]);
   return { parallax, fitness };
+}
+
+/**
+ * What decides whether one report can be released now, read fresh and strictly (the owner's reads): the two marks, the
+ * report and whether the text is approved. A failed read throws - it is never counted as "missing" - so the caller can
+ * tell a connection problem from a real reason.
+ * @returns {Promise<{marks: {parallax: boolean, fitness: boolean}, report: ?object, textApproved: boolean}>}
+ */
+export async function readReleaseState(athleteId, reportId = REPORT_ID) {
+  const has = async (id) => (await getDoc(doc(db, 'athletes', athleteId, 'milestones', id))).exists();
+  const [parallax, fitness, report, text] = await Promise.all([
+    has('parallaxIntake'), has('fitnessAssessment'), readReport(athleteId, reportId, true), getDoc(doc(db, 'reportTexts', reportId)),
+  ]);
+  return { marks: { parallax, fitness }, report, textApproved: text.exists() && text.data().approved === true };
 }
 
 async function liveView(athleteId, reportId) {

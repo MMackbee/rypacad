@@ -4,7 +4,7 @@
  * mode makes no call. firebase/firestore and live.js are mocked.
  */
 const mockCalls = [];
-const mockDocs = { report: null, text: null, marks: {} };
+const mockDocs = { report: null, text: null, marks: {}, fail: null };
 jest.mock('../../firebase', () => ({ db: { fake: true } }));
 jest.mock('firebase/firestore', () => ({
   collection: (_db, ...path) => ({ kind: 'collection', path: path.join('/') }),
@@ -14,11 +14,13 @@ jest.mock('firebase/firestore', () => ({
   serverTimestamp: () => 'SERVER_TIME',
   getDoc: async (ref) => {
     mockCalls.push(['getDoc', ref.path]);
+    if (mockDocs.fail) throw mockDocs.fail;
     const parts = ref.path.split('/');
     const data = parts[0] === 'reportTexts' ? mockDocs.text : parts[2] === 'milestones' ? mockDocs.marks[parts[3]] : mockDocs.report;
     return { exists: () => Boolean(data), id: parts[parts.length - 1], data: () => data };
   },
   getDocs: async (q) => {
+    if (mockDocs.fail) throw mockDocs.fail;
     mockCalls.push(['getDocs', q.c.path, JSON.stringify(q.w)]);
     const row = mockDocs.report && mockDocs.report.status === 'released' ? [{ id: '2026-27-intake', data: () => mockDocs.report }] : [];
     return { docs: row };
@@ -41,7 +43,7 @@ jest.mock('./live', () => ({
 
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { pullBackReport, readReport, releaseReport, releaseReports, useReports, useSeasonReport } from './seasonReport';
+import { pullBackReport, readReleaseState, readReport, releaseReport, releaseReports, useReports, useSeasonReport } from './seasonReport';
 
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 async function mountHook(useHook) {
@@ -61,6 +63,7 @@ beforeEach(() => {
   mockDocs.report = { status: 'released', ratings: { a1: 4 } };
   mockDocs.text = { approved: true, title: 'SAMPLE TEXT: t', areas: [] };
   mockDocs.marks = { parallaxIntake: { by: 'x' }, fitnessAssessment: { by: 'x' } };
+  mockDocs.fail = null;
 });
 
 test('a family read is a query on the athlete\'s seasonReports filtered to released, never a bare get', async () => {
@@ -131,4 +134,26 @@ test('seed mode serves the seed with no call; release flips it in this session o
   expect(mockCalls).toEqual([]);
   await r.unmount();
   await cards.unmount();
+});
+
+test('round 4, fix 13: a family read the rules refuse is "no report" (null); a real network failure still throws', async () => {
+  mockDocs.fail = Object.assign(new Error('Missing or insufficient permissions.'), { code: 'permission-denied' });
+  expect(await readReport('someone-elses', '2026-27-intake', false)).toBeNull();
+  mockDocs.fail = Object.assign(new Error('offline'), { code: 'unavailable' });
+  await expect(readReport('ava', '2026-27-intake', false)).rejects.toMatchObject({ code: 'unavailable' });
+  // Staff are allowed every read: a refusal for staff is still an error, not "not available".
+  mockDocs.fail = Object.assign(new Error('Missing or insufficient permissions.'), { code: 'permission-denied' });
+  await expect(readReport('ava', '2026-27-intake', true)).rejects.toMatchObject({ code: 'permission-denied' });
+});
+
+test('round 4, fix 2: readReleaseState reads the two marks, the report and the text strictly; any failed read throws, never "missing"', async () => {
+  mockDocs.report = { status: 'hidden' };
+  mockDocs.marks = { parallaxIntake: { by: 'x' } };
+  expect(await readReleaseState('ava')).toEqual({ marks: { parallax: true, fitness: false }, report: { id: '2026-27-intake', status: 'hidden' }, textApproved: true });
+  mockDocs.text = { approved: false };
+  expect((await readReleaseState('ava')).textApproved).toBe(false);
+  mockDocs.text = null;
+  expect((await readReleaseState('ava')).textApproved).toBe(false);
+  mockDocs.fail = Object.assign(new Error('offline'), { code: 'unavailable' });
+  await expect(readReleaseState('ava')).rejects.toBeTruthy();
 });

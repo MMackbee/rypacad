@@ -1,7 +1,7 @@
 import React from 'react';
 import { color, font, radius } from '../../tokens';
 import { Card } from '../Primitives';
-import { RATING_MAX, linkAllowed, paragraphs, ratingWords } from '../../data/seasonReport';
+import { RATING_MAX, SUMMARY_FOCUS, linkAllowed, paragraphs, ratingWords } from '../../data/seasonReport';
 
 /*
  * The pieces of the intake report page (hq card 42). Body text is 16 px, long
@@ -35,9 +35,14 @@ export function Section({ title, text, children }) {
   );
 }
 
-/** Five steps and the rating in words: the words carry it, the filled steps are the picture. */
+/**
+ * Five steps and the rating in words: the words carry it, the filled steps are the picture. An area with no rating
+ * shows "Not rated" alone: five empty steps would read as a score of zero.
+ */
 export function RatingMark({ rating }) {
-  const n = Number.isInteger(rating) ? rating : 0;
+  const rated = Number.isInteger(rating) && rating >= 1 && rating <= RATING_MAX;
+  const n = rated ? rating : 0;
+  if (!rated) return <span style={{ font: `600 16px ${font.body}`, color: color.text }}>{ratingWords(rating)}</span>;
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
       <span aria-hidden="true" style={{ display: 'flex', gap: 4, flex: 'none' }}>
@@ -84,8 +89,8 @@ export function SummaryList({ rows }) {
       {rows.map((r) => (
         <li key={r.key} style={{ borderTop: `1px solid ${color.rule}`, paddingTop: 10, minWidth: 0 }}>
           <div style={{ font: `600 16px ${font.body}`, color: color.text, overflowWrap: 'anywhere' }}>{r.title}</div>
-          <div style={body}>{r.rating}</div>
-          {r.focus ? <div style={{ ...body, whiteSpace: 'pre-line' }}>{r.focus}</div> : null}
+          <div style={{ ...body, fontWeight: 600, color: color.text }}>{r.rating}</div>
+          {r.focus ? <div style={{ ...body, whiteSpace: 'pre-line' }}><strong>{SUMMARY_FOCUS}</strong> {r.focus}</div> : null}
         </li>
       ))}
     </ul>
@@ -96,8 +101,8 @@ export function SummaryList({ rows }) {
 export function NumberTile({ label, value, unit }) {
   return (
     <div style={{ flex: '1 1 140px', minWidth: 0 }}>
-      <div style={{ ...body, fontSize: 14 }}>{label}</div>
       <div style={{ font: `700 28px ${font.head}`, color: color.text }}>{value}{unit ? <span style={{ font: `400 16px ${font.body}`, color: color.textSecondary }}> {unit}</span> : null}</div>
+      <div style={{ ...body, fontSize: 14 }}>{label}</div>
     </div>
   );
 }

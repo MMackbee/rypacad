@@ -54,6 +54,8 @@ test('RatingMark: the words carry it; five steps, hidden from a screen reader, w
   for (const rating of [null, undefined, 0, 6, 2.5]) {
     const n = await mount(<RatingMark rating={rating} />);
     expect(n.text()).toBe('Not rated');
+    // Finding 3 (round 4): an area with no rating shows the words alone, no five-step mark at all.
+    expect(n.container.querySelectorAll('[aria-hidden="true"]')).toHaveLength(0);
     await n.unmount();
   }
 });
@@ -86,12 +88,19 @@ test('AreaCard: no link for a script or http address, or a link without a label;
 test('SummaryList and NumberTile: a row per area with its focus only when there is one; a number with its unit', async () => {
   const r = await mount(<SummaryList rows={[{ key: 'a1', title: 'T1', rating: '4 of 5', focus: 'Sample focus' }, { key: 'a2', title: 'T2', rating: 'Not rated', focus: null }]} />);
   const items = [...r.container.querySelectorAll('li')];
-  expect(items.map((li) => li.textContent)).toEqual(['T14 of 5Sample focus', 'T2Not rated']);
+  // Finding 5 (round 4): the focus line begins with its label, and the rating is in the stronger weight.
+  expect(items.map((li) => li.textContent)).toEqual(['T14 of 5Focus: Sample focus', 'T2Not rated']);
+  const rating = items[0].querySelectorAll('div')[1];
+  expect(rating.textContent).toBe('4 of 5');
+  expect(rating.style.fontWeight).toBe('600');
+  expect(rating.style.color).toBe(items[0].querySelectorAll('div')[0].style.color);
   await r.unmount();
+  // Finding 4 (round 4): the value sits above its label, so two values line up whatever the labels wrap to.
   const n = await mount(<NumberTile label="Predicted clubhead speed" value="91.5" unit="mph" />);
-  expect(n.text()).toBe('Predicted clubhead speed91.5 mph');
+  expect(n.text()).toBe('91.5 mphPredicted clubhead speed');
+  expect(n.container.firstChild.firstChild.textContent).toBe('91.5 mph');
   await n.unmount();
   const bare = await mount(<NumberTile label="Power score" value="412" />);
-  expect(bare.text()).toBe('Power score412');
+  expect(bare.text()).toBe('412Power score');
   await bare.unmount();
 });

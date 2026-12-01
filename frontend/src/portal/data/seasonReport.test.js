@@ -1,5 +1,5 @@
 import {
-  AREA_KEYS, CARD, REASON, ROSTER, STAND_IN_TEXT, STAFF_HIDDEN, dateLabel, isReport, linkAllowed, paragraphs, ratingWords, releaseReasons, reportPath,
+  AREA_KEYS, CARD, CONTROL, FAMILY_HEADING, REASON, SUMMARY_FOCUS, ROSTER, STAND_IN_TEXT, STAFF_HIDDEN, dateLabel, isReport, linkAllowed, paragraphs, ratingWords, releaseReasons, reportPath,
   rosterLine, rosterReady, staffLine, summaryRows, textUsable,
 } from './seasonReport';
 
@@ -102,4 +102,13 @@ test('copy constants and paths', () => {
   expect(reportPath('ava')).toBe('/portal/reports/ava/2026-27-intake');
   expect(isReport({ status: 'hidden' })).toBe(true);
   expect(isReport({ status: 'draft' })).toBe(false);
+});
+
+test('round 4: the new stand-in wording, exactly', () => {
+  expect(ROSTER.done(2, 3)).toBe('Done. Released 2 of 3.');
+  expect(CONTROL.released).toBe('Released.');
+  expect(CONTROL.pulledBack).toBe('Pulled back.');
+  expect(FAMILY_HEADING).toBe('Intake report');
+  expect(SUMMARY_FOCUS).toBe('Focus:');
+  expect(ROSTER.reportLabel('Nico Whitfield', 'Hidden · ready to release')).toBe('Intake report, Nico Whitfield: Hidden · ready to release');
 });

@@ -60,7 +60,7 @@ test('a write that fails says so in an alert and leaves the confirm open to try 
   const r = await mount({ report: HIDDEN, onRelease: jest.fn(async () => { throw new Error('refused'); }) });
   await r.click('Release to the family');
   await r.click('Yes');
-  expect(r.container.querySelector('[role="alert"]').textContent).toBe('That did not save. Check your connection and try again.');
+  expect([...r.container.querySelectorAll('[role="alert"]')].pop().textContent).toBe('That did not save. Check your connection and try again.');
   expect(r.labels()).toEqual(['Yes', 'Cancel']);
   expect(r.buttons().every((b) => !b.disabled)).toBe(true);
   await r.unmount();
@@ -76,4 +76,27 @@ test('while the write is going Yes and Cancel are off, so a second tap cannot se
   await act(async () => { finish(); });
   expect(onRelease).toHaveBeenCalledTimes(1);
   await r.unmount();
+});
+
+test('round 4, finding 10: with showTextReason off the unapproved text is not listed here; other reasons still are, and with none there is nothing', async () => {
+  const none = await mount({ report: HIDDEN, textApproved: false, showTextReason: false });
+  expect(none.container.innerHTML).toBe('');
+  await none.unmount();
+  const some = await mount({ report: HIDDEN, textApproved: false, showTextReason: false, marks: { parallax: false, fitness: true } });
+  expect(some.text()).toBe('Parallax mark missing');
+  await some.unmount();
+  const on = await mount({ report: HIDDEN, textApproved: false });
+  expect(on.text()).toBe("The academy's text is not approved");
+  await on.unmount();
+});
+
+test('round 4, findings 11 and 14: the confirm moves focus to Cancel and its question is announced (role alert); Release and Pull back both', async () => {
+  for (const [report, open] of [[HIDDEN, 'Release to the family'], [RELEASED, 'Pull back']]) {
+    const r = await mount({ report });
+    await r.click(open);
+    expect(document.activeElement.textContent).toBe('Cancel');
+    const alert = r.container.querySelector('[role="alert"]');
+    expect(alert.textContent).toMatch(/^(Release|Pull) this report/);
+    await r.unmount();
+  }
 });

@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { color, font } from '../tokens';
+import { color, font, radius, tint } from '../tokens';
 import PhoneFrame from '../components/PhoneFrame';
 import { AreaCard, NumberTile, Paragraphs, Section, SummaryList } from '../components/report/ReportParts';
 import ReleaseControls from '../components/report/ReleaseControls';
@@ -8,7 +8,7 @@ import { BackLink, Banner, Body, ErrorNotice, ScreenTitle } from '../components/
 import { REPORT_KEY, pullBackReport, releaseReport, useSeasonReport } from '../hooks/seasonReport';
 import { bump } from '../hooks/invalidate';
 import {
-  AREA_KEYS, REPORT_ID, FAMILY_NOT_AVAILABLE, FAMILY_PREPARING, LABEL, LOAD_ERROR, STAND_IN_TEXT, STATUS, STAFF_TEXT_MISSING, isReport, staffLine,
+  AREA_KEYS, CONTROL, REPORT_ID, FAMILY_HEADING, FAMILY_NOT_AVAILABLE, FAMILY_PREPARING, LABEL, LOAD_ERROR, STAND_IN_TEXT, STATUS, STAFF_TEXT_MISSING, isReport, staffLine,
   summaryRows, textUsable,
 } from '../data/seasonReport';
 
@@ -25,6 +25,10 @@ const col = { padding: '0 22px 28px', display: 'flex', flexDirection: 'column', 
  */
 export default function SeasonReport({ bare = false, athleteId, reportId = REPORT_ID, onBack }) {
   const { data, loading, error } = useSeasonReport(athleteId, reportId);
+  // The result line ("Released.", "Pulled back.") lives here: the page reloads its data after a write and the body below is rebuilt.
+  const [notice, setNotice] = useState(null);
+  const onRelease = async () => { setNotice(null); await releaseReport(athleteId, reportId); setNotice(CONTROL.released); };
+  const onPullBack = async () => { setNotice(null); await pullBackReport(athleteId, reportId); setNotice(CONTROL.pulledBack); };
   const header = (
     <div style={{ padding: '8px 22px 14px' }}>
       <BackLink onClick={onBack}>‹ Back</BackLink>
@@ -33,7 +37,7 @@ export default function SeasonReport({ bare = false, athleteId, reportId = REPOR
   let content = null;
   if (!data && error) content = <ErrorNotice onRetry={() => bump(REPORT_KEY)}>{LOAD_ERROR}</ErrorNotice>;
   else if (!data && loading) content = <Body size={16}>Loading…</Body>;
-  else if (data) content = <ReportBody data={data} athleteId={athleteId} reportId={reportId} />;
+  else if (data) content = <ReportBody data={data} notice={notice} onRelease={onRelease} onPullBack={onPullBack} />;
   return (
     <PhoneFrame bare={bare} header={header}>
       <div style={col}>{content}</div>
@@ -41,15 +45,37 @@ export default function SeasonReport({ bare = false, athleteId, reportId = REPOR
   );
 }
 
-function ReportBody({ data, athleteId, reportId }) {
+const stateLine = {
+  position: 'sticky', top: 0, zIndex: 1, background: color.surface, borderRadius: radius.card, padding: '10px 14px',
+  fontFamily: font.body, fontSize: 16, fontWeight: 600, lineHeight: 1.4, color: color.text, overflowWrap: 'anywhere',
+};
+
+/** The result of a release or pull back: a status line that takes keyboard focus when it appears. */
+function ResultLine({ children }) {
+  const ref = useRef(null);
+  useEffect(() => { if (ref.current) ref.current.focus(); }, []);
+  return <div ref={ref} role="status" tabIndex={-1} style={{ font: `600 16px/1.4 ${font.body}`, color: color.text, outline: 'none' }}>{children}</div>;
+}
+
+/** The family's one-line pages, under a heading that says what page this is. */
+function Unavailable({ children }) {
+  return (
+    <>
+      <ScreenTitle size={24}>{FAMILY_HEADING}</ScreenTitle>
+      <Body size={16}>{children}</Body>
+    </>
+  );
+}
+
+function ReportBody({ data, notice, onRelease, onPullBack }) {
   const { report, staff, viewer, marks } = data;
   const approved = textUsable(data.text);
   // A family never reads a report that is not released, and never stand-in text.
   if (!staff) {
-    if (!isReport(report) || report.status !== STATUS.released) return <Body size={16}>{FAMILY_NOT_AVAILABLE}</Body>;
-    if (!approved) return <Body size={16}>{FAMILY_PREPARING}</Body>;
+    if (!isReport(report) || report.status !== STATUS.released) return <Unavailable>{FAMILY_NOT_AVAILABLE}</Unavailable>;
+    if (!approved) return <Unavailable>{FAMILY_PREPARING}</Unavailable>;
   } else if (!isReport(report)) {
-    return <Body size={16}>{FAMILY_NOT_AVAILABLE}</Body>;
+    return <Unavailable>{FAMILY_NOT_AVAILABLE}</Unavailable>;
   }
   const text = approved ? data.text : STAND_IN_TEXT;
   const name = data.athlete?.name;
@@ -59,18 +85,23 @@ function ReportBody({ data, athleteId, reportId }) {
   return (
     <>
       {staff ? (
+        // 16 px and sticky: at any scroll position the owner can tell whether a family can see this report.
+        <div data-report-state="" style={{ ...stateLine, border: `1px solid ${report.status === STATUS.released ? color.primary : tint.yellowBorder}` }}>{staffLine(report)}</div>
+      ) : null}
+      {staff && (!approved || owner || notice) ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <Banner tone={report.status === STATUS.released ? 'green' : 'yellow'}>{staffLine(report)}</Banner>
           {!approved ? <Banner tone="red">{STAFF_TEXT_MISSING}</Banner> : null}
           {owner ? (
             <ReleaseControls
               report={report}
               marks={marks}
               textApproved={approved}
-              onRelease={() => releaseReport(athleteId, reportId)}
-              onPullBack={() => pullBackReport(athleteId, reportId)}
+              showTextReason={false}
+              onRelease={onRelease}
+              onPullBack={onPullBack}
             />
           ) : null}
+          {notice ? <ResultLine>{notice}</ResultLine> : null}
         </div>
       ) : null}
       <header style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
