@@ -18,7 +18,7 @@ export function decodeUtf8(bytes) {
  * a non-enumerable `padded` flag); an empty row is left as it is.
  */
 export function parseCsv(input) {
-  const text = String(input).replace(/^﻿/, '');
+  const text = String(input).replace(/^\uFEFF/, '');
   const rows = [];
   let row = [];
   let cell = '';
@@ -54,20 +54,27 @@ export function parseCsv(input) {
 }
 
 /**
- * Checks the data rows' line breaks against the headings, throwing an Error that names the row and the column's heading.
- * Only a note (`noteColumns`: the notes' column numbers) may hold a line break. A later line of a note that holds as many
- * comma-separated fields as the note's own column position is the start of another row: a cell that takes in the next
- * row's start always takes in every cell of that row up to its own column.
+ * Checks the sheet's layout and its data rows' line breaks, throwing an Error that names the row and the column's heading.
+ * `Ready` must be the header's last column. Only a note (`noteColumns`: the notes' column numbers) may hold a line break.
+ * A later line of a note that holds as many comma-separated fields as the note's own column position is the start of
+ * another row: a cell that takes in the next row's start always takes in every cell of that row up to its own column.
  */
 export function checkCells(records, noteColumns) {
   const notes = new Set(noteColumns);
+  // What the later-line rule below relies on: only a full-width row can be ready, because the reader pads a short row
+  // and Ready is the last column, so a padded row's Ready cell is empty. In a full-width row, the last cell that
+  // swallowed a line break closes in the same column position it opened in, so its last line holds at least as many
+  // fields as that position, and the later-line rule refuses the file.
+  const last = [...records[0]].reverse().find((h) => String(h).trim() !== '');
+  if (String(last ?? '').replace(/\s+/g, ' ').trim().toLowerCase() !== 'ready') throw new Error('The "Ready" column must be the last column of the sheet. Move Ready to the end of the sheet, after every other column.');
   records.forEach((r, i) => {
     if (!i) return;
     r.forEach((cell, n) => {
       if (!/[\r\n]/.test(cell)) return;
       const heading = String(records[0][n] ?? '').trim() || `Column ${n + 1}`;
       if (!notes.has(n)) throw new Error(`Row ${i + 1}: the "${heading}" cell holds a line break; only a note may hold more than one line`);
-      if (cell.split(/\r\n|\r|\n/).slice(1).some((line) => line.split(',').length >= n + 1)) throw new Error(`Row ${i + 1}: a cell appears to contain another row (column "${heading}")`);
+      const commas = cell.split(/\r\n|\r|\n/).slice(1).map((line) => line.split(',').length - 1).find((c) => c + 1 >= n + 1);
+      if (commas !== undefined) throw new Error(`Row ${i + 1}: the "${heading}" cell has a later line with ${commas} commas, which reads as another row. Join the lines, or use fewer commas on that line.`);
     });
   });
 }

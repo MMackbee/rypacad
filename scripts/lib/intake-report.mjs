@@ -14,6 +14,11 @@
 
 export { decodeUtf8, parseCsv, checkCells } from './intake-csv.mjs';
 export const noteColumns = (index) => ['notes.enjoyed', 'notes.swing', 'notes.coach'].map((k) => index[k]);
+/** Pure: refuses the whole file when a row the reader padded (it had fewer cells than the header) reads as ready. @param {object[]} rows from readRows */
+export function checkPadded(rows) {
+  const r = rows.find((x) => x.short && x.ready);
+  if (r) throw new Error(`Row ${r.rowNumber}: has fewer cells than the header and still reads as ready. Fill in its missing cells.`);
+}
 
 export const REPORT_ID = '2026-27-intake';
 export const AREAS = ['a1', 'a2', 'a3', 'a4'];

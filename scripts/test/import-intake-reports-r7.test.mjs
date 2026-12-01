@@ -68,33 +68,32 @@ const ROW_A = (email) => `Nico Madeup,,,,,,,,,1,MADEUP Nico focus,1,,1,,1,,MADEU
 const ROW_B = (name, email) => `${name},,,,,,,,,5,MADEUP private focus,5,,5,,5,,MADEUP enjoyed,,Reese grew 2",${email},yes`;
 const rawLines = (lines) => `${HEADER.join(',')}\n${lines.join('\n')}\n`;
 
-test('the earlier attack sheets (one family, two families) are refused whole, by the cell check and by the script', () => {
+test('a quote typed in one row and closed in the next (one family, two families) is refused whole, by the cell check and by the script', () => {
   const sheets = [['same.csv', rawLines([ROW_A('parent@example.test'), ROW_B('Reese Madeup', 'parent@example.test')])],
     ['two.csv', rawLines([ROW_A('parent-a@example.test'), ROW_B('Sky Othername', 'parent-b@example.test')])]];
   for (const [name, text] of sheets) {
-    assert.match(refusal(text), /^Row 2: a cell appears to contain another row/, name);
+    assert.match(refusal(text), /^Row 2: .*reads as another row/, name);
     const r = runScript(name, text);
     assert.equal(r.status, 1, name);
-    assert.match(r.stderr, /Nothing was read.*refused whole.*Row 2: a cell appears to contain another row/s);
+    assert.match(r.stderr, /Nothing was read.*refused whole.*Row 2: .*reads as another row/s);
     assert.doesNotMatch(r.stdout, /Target:|Would write|Rows read/);
   }
 });
 
 test('a sheet with 14 more columns, the first row\'s email blank, is refused whole', () => {
-  const header = [...HEADER, ...Array.from({ length: 14 }, (_, i) => `Extra ${i + 1}`)];
-  const pad = (cells) => [...cells, ...Array(14).fill('')];
-  const a = pad(good('Nico Whitfield', '', { 'Scientist (1-5)': '1', 'Engineer (1-5)': '3', 'Warrior (1-5)': '5', 'Artist (1-5)': '2' })); a[17] = '"MADEUP A enjoyed';
-  const b = pad(good('Sky Othername', 'parent-b@example.test')); b[17] = 'MADEUP B enjoyed grew 2"';
+  const header = [...HEADER.slice(0, -1), ...Array.from({ length: 14 }, (_, i) => `Extra ${i + 1}`), 'Ready'];
+  const a = rowFor(header, { Name: 'Nico Whitfield', Ready: 'yes', 'Scientist (1-5)': '1', 'Engineer (1-5)': '3', 'Warrior (1-5)': '5', 'Artist (1-5)': '2', 'What We Enjoyed': '"MADEUP A enjoyed' });
+  const b = rowFor(header, { Name: 'Sky Othername', 'Parent Sign-in Email': 'parent-b@example.test', Ready: 'yes', 'What We Enjoyed': 'MADEUP B enjoyed grew 2"' });
   const text = raw(header, [a, b]);
-  assert.match(refusal(text), /^Row 2: a cell appears to contain another row/);
-  assert.match(runScript('wide.csv', text).stderr, /refused whole.*Row 2: a cell appears to contain another row/s);
+  assert.match(refusal(text), /^Row 2: .*reads as another row/);
+  assert.match(runScript('wide.csv', text).stderr, /refused whole.*Row 2: .*reads as another row/s);
 });
 
 test('a sheet with its notes in the left half, the first row\'s email blank, is refused whole', () => {
-  const header = ['Name', 'Coach Notes', 'Parent Sign-in Email', 'Ready', ...HEADER.filter((h) => !['Name', 'Coach Notes', 'Parent Sign-in Email', 'Ready'].includes(h))];
+  const header = ['Name', 'Coach Notes', 'Parent Sign-in Email', ...HEADER.filter((h) => !['Name', 'Coach Notes', 'Parent Sign-in Email', 'Ready'].includes(h)), 'Ready'];
   const a = rowFor(header, { Name: 'Nico Whitfield', 'Coach Notes': '"MADEUP A note', Ready: 'yes' });
   const b = rowFor(header, { Name: 'Sky Othername', 'Coach Notes': 'MADEUP B note 2"', 'Parent Sign-in Email': 'parent-b@example.test', Ready: 'yes' });
-  assert.match(refusal(raw(header, [a, b])), /^Row 2: a cell appears to contain another row.*"Coach Notes"/);
+  assert.match(refusal(raw(header, [a, b])), /^Row 2: the "Coach Notes" cell has a later line with \d+ commas, which reads as another row/);
 });
 
 test('an opening quote typed in any column of the sample layout, closed in the next row at any column, refuses the whole file', () => {
@@ -112,7 +111,7 @@ test('an opening quote typed in any column of the sample layout, closed in the n
 });
 
 test('a line break in any cell that is not a note refuses the file, naming the row and the column heading', () => {
-  const header = [...HEADER, 'Mystery', ''];
+  const header = [...HEADER.slice(0, -1), 'Mystery', '', 'Ready'];
   const notes = new Set(NOTES);
   let checked = 0;
   header.forEach((h, n) => {
@@ -141,7 +140,7 @@ test('a later line of a note is refused when it holds as many fields as the note
   for (const [note, position] of [['What We Enjoyed', 18], ['Parallax & Swing Comment', 19], ['Coach Notes', 20]]) {
     assert.equal(HEADER.indexOf(note) + 1, position);
     assert.equal(refusal(withNote(note, `Drills:\n${items(position - 1)}`)), null, `${note}: ${position - 1} fields`);
-    assert.match(refusal(withNote(note, `Drills:\n${items(position)}`)), /^Row 2: a cell appears to contain another row/, `${note}: ${position} fields`);
+    assert.match(refusal(withNote(note, `Drills:\n${items(position)}`)), /^Row 2: .*reads as another row/, `${note}: ${position} fields`);
     assert.match(refusal(withNote(note, `a\nb\n${items(position)}`)), /^Row 2:/, `${note}: a later line, not the first`);
   }
   assert.equal(refusal(withNote('Coach Notes', `Drills this month:\n${items(12)}`)), null); // a dozen items in the owner's layout

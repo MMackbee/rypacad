@@ -28,7 +28,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveTarget, queryCollection, eqFilter, getDoc, docName, fsFields, fsDecode, commit, PROJECT_ID } from './lib/firestore-rest.mjs';
 import {
-  REPORT_ID, parseCsv, decodeUtf8, checkCells, noteColumns, matchHeaders, readRows, lookupReadyRows, buildPlan, formatPlan, buildReportWrites, parseImportArgs, sizeProblem, visible,
+  REPORT_ID, parseCsv, decodeUtf8, checkCells, checkPadded, noteColumns, matchHeaders, readRows, lookupReadyRows, buildPlan, formatPlan, buildReportWrites, parseImportArgs, sizeProblem, visible,
 } from './lib/intake-report.mjs';
 
 const USAGE = 'Usage: node scripts/import-intake-reports.mjs --file <csv> [--prod] [--allow-test-family] [--yes]\nWithout --yes it only prints its plan and writes nothing.';
@@ -63,6 +63,7 @@ export async function main(argv = process.argv.slice(2)) {
   if (heads.error) { console.error(`Nothing was read. The file's headings do not match:\n${heads.error}`); return 1; }
   try { checkCells(records, noteColumns(heads.index)); } catch (e) { console.error(`Nothing was read. The file is refused whole: ${visible(e.message)}`); return 1; }
   const { rows, blank } = readRows(records, heads.index);
+  try { checkPadded(rows); } catch (e) { console.error(`Nothing was read. The file is refused whole: ${visible(e.message)}`); return 1; }
 
   const target = await resolveTarget({ prod: args.prod });
   console.log(`Target: ${target.label}${args.yes ? '' : ' (plan only, nothing is written)'}`);
