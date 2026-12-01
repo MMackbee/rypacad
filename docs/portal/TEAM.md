@@ -3784,6 +3784,7 @@ second; nothing may assume one per athlete).
 | `writtenBy` | string or null | at most 40 characters |
 | `importedAt` | timestamp | the server's time at the last import |
 | `releasedAt`, `releasedBy` | timestamp, string | null while hidden |
+| `releasedRev` | timestamp | null while hidden; on release, the `importedAt` the owner was shown (the rules require it to equal the stored one) |
 
 The four areas are `a1` to `a4` in the order of the sheet's columns
 (Scientist, Engineer, Warrior, Artist); their titles are in the text document.
@@ -3793,9 +3794,14 @@ reads a report only once `released`: a parent of the athlete's household, or
 the athlete's own login when that login is the 18+ member who created their
 own household. A child's own login does not (one function, `srFamilyOk`).
 Nobody creates or deletes from a browser. The owner's one update changes
-`status`, `releasedAt` and `releasedBy` only: release (`hidden` to `released`;
-both `milestones/parallaxIntake` and `milestones/fitnessAssessment` exist and
-`reportTexts/{reportId}.approved == true`) or pull back. A family reads with a
+`status`, `releasedAt`, `releasedBy` and `releasedRev` only: release (`hidden` to
+`released`; both `milestones/parallaxIntake` and `milestones/fitnessAssessment`
+exist, `reportTexts/{reportId}.approved == true`, and `releasedRev` is a
+timestamp equal to the stored `importedAt`, so the owner releases the import he
+was shown and not a later one) or pull back (`releasedRev` back to null). A
+report imported again after the owner opened it is refused on release: the page
+says so, shows the new content, and the owner releases again; Release all lists
+such a report as changed and starts no second attempt on it. A family reads with a
 query filtered to `status == 'released'`; there is no collection-group rule.
 Rules: the `seasonReports` block under `athletes`; probe:
 `scripts/rules-probes/season-reports.mjs`.
@@ -3824,15 +3830,32 @@ cannot be released; with no usable text at all they see marked stand-in text.
   report see the new wording at once). `--approve [--prod] [--yes]` approves the
   stored text. Sample: `scripts/fixtures/report-text-sample.json`.
 - `scripts/import-intake-reports.mjs --file <csv> [--prod] [--allow-test-family] [--yes]`
-  reads the sheet's CSV export; a child is found by the parent's sign-in email
-  and the first word of the `Name` cell. The plan prints the whole `Name` cell
-  beside the athlete found. When the cell has a surname, its last word must be
-  the athlete's last name or that name's initial, or the row is refused; a one-word
-  cell is accepted with a warning that only the first name was checked. Two more
-  warnings, so nothing passes silently: a cell of three or more words whose middle
-  words are not all in the athlete's name (the words are named), and an athlete
-  record with one name when the sheet gives a surname (the surname is named as not
-  checked). Every ready row with an email and a first name is looked up, so two rows for one
+  [--confirm <athleteId>]... reads the sheet's CSV export; a child is found by the
+  parent's sign-in email and the first word of the `Name` cell. Only an account
+  that speaks for the household is used to find the family: a `users` document
+  with role `parent` and a household, or an adult who signed up for themselves
+  (role `athlete`, and the household of that login's own athlete was created by
+  that login: the rules' `srFamilyOk`). A child's own login or a staff account
+  with the same email is not used; with no qualifying account the row is refused
+  ("no parent account for <email>"), and an adult resolves only to their own
+  athlete. The plan prints the whole `Name` cell beside the athlete found. The
+  `Name` cell is graded by one function (`nameGrade`, `scripts/lib/intake-match.mjs`):
+  verified (two or more words and the last word is the athlete's last name; written
+  as before), held (the first name matches exactly one athlete but the surname
+  cannot be verified: a one-word cell, a first name and an initial whether or not
+  the initial agrees, or a record with no surname) or refused (a surname that is
+  not the athlete's). A held row is not written, with or without `--yes`; the plan
+  lists it under "Held for your confirmation" with the athlete's full name, the
+  family's name, why it is held and the athlete's id, and prints the words to add
+  (`--confirm <athleteId>`, any number of times), to be checked against the sheet
+  first. A held row is written only when its athlete's id was confirmed, and is then
+  marked "confirmed by you" in the plan and the run's output. A confirmation never
+  lifts a refusal and never changes which athlete a row resolves to; one that matches
+  no held row of the file is listed as not used and stops a `--yes` run before anything
+  is written. The totals count held rows apart from refusals. Two warnings remain, so
+  nothing passes silently: a cell of three or more words whose middle words are not
+  all in the athlete's name (the words are named), and another athlete's first name in
+  the row's text. Every ready row with an email and a first name is looked up, so two rows for one
   athlete are both refused even when one has another problem too. A power score
   of 0 is refused (above 0, up to 9999). Refusals are listed with their row
   number; an identical row is "unchanged"; a differing row against a released
@@ -3892,7 +3915,11 @@ comes after that look.
 
 - The family test in the rules (`srFamilyOk`) and the route's roles in
   `PortalRoutes.js` (`reports/:athleteId/:reportId`), and the cards that show
-  the report.
+  the report; and the accounts the import counts as speaking for a household
+  (`qualifyAccount` in `scripts/lib/intake-match.mjs`).
+- `releasedRev`: the rules' release and pull-back checks, the release calls in
+  `hooks/seasonReport.js` (and the revision the page and Release all pass), and
+  the import's `reportDocument` (writes it null).
 - The limits block in `scripts/lib/intake-report.mjs` (scale, caps, number
   ranges, text limits), the sheet's headings in the same file, and the page
   that lays them out.
